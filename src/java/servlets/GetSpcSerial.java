@@ -4,7 +4,8 @@
  */
 package servlets;
 
-import servlets.service.Connect.Connect;
+
+import Admin.DB.Connect.Connect;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;

@@ -5,6 +5,7 @@
  */
 package MSK.PSI;
 
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,7 +13,6 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import servlets.service.Connect.Connect;
 import servlets.service.SaveIntoBase;
 import servlets.service.getServerData;
 

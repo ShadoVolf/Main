@@ -6,6 +6,7 @@
 package servlets.SyncFiles;
 
 
+import Admin.DB.Connect.Connect;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -21,12 +22,11 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Vector;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+
 
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
-import servlets.service.Connect.Connect;
+
 import servlets.service.GetElementByID;
 import servlets.service.GetElementsArray;
 import servlets.service.LogError;

@@ -5,6 +5,7 @@
  */
 package servlets.service;
 
+import Admin.DB.Connect.Connect;
 import Utils.ServerDate;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -12,7 +13,7 @@ import java.sql.Statement;
 import java.util.Date;
 import java.util.HashMap;
 import servlets.Options.NPK2ServerConstants;
-import servlets.service.Connect.Connect;
+
 
 /**
  *

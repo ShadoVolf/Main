@@ -5,6 +5,7 @@
  */
 package servlets.Statistic;
 
+import Admin.DB.Connect.Connect;
 import static java.lang.Math.abs;
 import static java.lang.Math.pow;
 import static java.lang.Math.sqrt;
@@ -25,7 +26,7 @@ import java.util.Map;
 import java.util.Vector;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import servlets.service.Connect.Connect;
+
 
 
 /**

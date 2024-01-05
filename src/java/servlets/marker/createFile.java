@@ -4,6 +4,7 @@
  */
 package servlets.marker;
 
+import Admin.DB.Connect.Connect;
 import Admin.DB.Write.SaveIntoBase;
 import Admin.Servers.ServerDate;
 import java.io.ByteArrayInputStream;
@@ -36,7 +37,7 @@ import marker.Draw_Figure;
 import marker.GetMskCode;
 import marker.MarkerFile;
 import servlets.Options.NPK2ServerConstants;
-import servlets.service.Connect.Connect;
+
 import servlets.service.GetElementByID;
 import servlets.service.GetElementsArray;
 

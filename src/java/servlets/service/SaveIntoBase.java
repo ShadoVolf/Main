@@ -5,13 +5,14 @@
 package servlets.service;
 
 
+import Admin.DB.Connect.Connect;
 import Utils.Utility;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import servlets.service.Connect.Connect;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;

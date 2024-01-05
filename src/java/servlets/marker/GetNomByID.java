@@ -6,11 +6,12 @@
 
 package servlets.marker;
 
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import servlets.service.Connect.Connect;
+
 
 /**
  *

@@ -4,13 +4,14 @@
  */
 package servlets.nomenklatura;
 
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-import servlets.service.Connect.Connect;
+
 
 /**
  *

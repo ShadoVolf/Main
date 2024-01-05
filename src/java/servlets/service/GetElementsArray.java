@@ -4,7 +4,8 @@
  */
 package servlets.service;
 
-import servlets.service.Connect.Connect;
+
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;

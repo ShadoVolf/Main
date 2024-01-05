@@ -4,6 +4,7 @@
  */
 package servlets.po;
 
+import Admin.DB.Connect.Connect;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -26,7 +27,6 @@ import javax.servlet.http.HttpSession;
 import org.apache.commons.fileupload.FileItem;
 import org.apache.commons.fileupload.disk.DiskFileItemFactory;
 import org.apache.commons.fileupload.servlet.ServletFileUpload;
-import servlets.service.Connect.Connect;
 import servlets.Dispatcher;
 import servlets.GetPoNames;
 import servlets.ProgramFile;

@@ -3,6 +3,7 @@
  * and open the template in the editor.
  */
 package servlets.old;
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 
 import java.sql.PreparedStatement;
@@ -10,7 +11,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 
 import java.util.Vector;
-import servlets.service.Connect.Connect;
+
 
 
 /**

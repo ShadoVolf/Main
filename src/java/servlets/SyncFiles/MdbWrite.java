@@ -4,6 +4,7 @@
  */
 package servlets.SyncFiles;
 
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 
 import java.sql.ResultSet;
@@ -16,7 +17,7 @@ import java.util.Iterator;
 import java.util.Vector;
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
-import servlets.service.Connect.Connect;
+
 import servlets.service.Connect.ConnectAccess;
 import servlets.service.GetElementsArray;
 import servlets.service.LogError;

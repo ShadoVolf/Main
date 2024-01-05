@@ -4,6 +4,8 @@
  */
 package servlets.service;
 
+import Admin.DB.Connect.Connect;
+import static Admin.DB.Connect.Connect.getConnection;
 import java.sql.Blob;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -14,7 +16,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.Vector;
-import servlets.service.Connect.Connect;
+
 
 /**
  *
