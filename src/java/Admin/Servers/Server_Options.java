@@ -18,7 +18,7 @@ public class Server_Options {
    private final String Port;
    private final String DATABASE;
    private final String Driver;
-   private final String Type;
+   private  String Type;
    private final String USER;
    private final String Password;
    /**
@@ -28,20 +28,26 @@ public class Server_Options {
     */
    public Server_Options(String type, HashMap data){
        Type=type;
+       if (data.containsKey("Driver")){
+           Type = data.get("Driver").toString();
+       }
        switch (Type) {
            case "mySql":
                Driver="com.mysql.jdbc.Driver";
                break;
-           case "MSSQL":
+           case "MSSql":
                Driver="com.microsoft.sqlserver.jdbc.SQLServerDriver";
                break;
+           case "MariaDB":
+                Driver="org.mariadb.jdbc.Driver";
+                break;   
            default:
                Driver="com.mysql.jdbc.Driver";
                break;
        }
      IP=data.get("IP").toString();
      Port=data.get("Port").toString();
-     if (Type.equals("mySql")){
+     if (Type.equals("mySql") || Type.equals("MariaDB")){
            switch (data.get("Role").toString()) {
                case "Master":
                case "Slave":
@@ -89,6 +95,14 @@ public class Server_Options {
                USER=NPK2ServerConstants.MSSQL_SERVER_USER;
                Password=NPK2ServerConstants.MSSQL_SERVER_PASSWORD;
                break;
+            case "MariaDB":
+               Driver="org.mariadb.jdbc.Driver";
+               IP=NPK2ServerConstants.MYSQL_SERVER_IP;
+               Port="3306";
+               DATABASE="coordinator";
+               USER=NPK2ServerConstants.MYSQL_SERVER_USER;
+               Password=NPK2ServerConstants.MYSQL_SERVER_PASSWORD;
+               break;   
            default:
                Driver="com.mysql.jdbc.Driver";
                IP=NPK2ServerConstants.MYSQL_SERVER_IP;
@@ -133,6 +147,9 @@ public class Server_Options {
        }
        else if(Type.equals("mySql")){
            url="jdbc:mysql://"+IP+":"+Port+"/"+DATABASE;
+       }
+        else if(Type.equals("MariaDB")){
+           url="jdbc:mariadb://"+IP+":"+Port+"/"+DATABASE;
        }
        return url;
    }

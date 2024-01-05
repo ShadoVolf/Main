@@ -121,12 +121,14 @@ public class DB_Sync implements Runnable{
                         CurrentTable=db.TestTable(it_main.next().toString(), SlaveServers, MainServer, ControlServer); 
                             if (CurrentTable.size()>0){
                                     TableData.add(CurrentTable);   
-                                    log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"Статус сихронизации "+CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
+                                    log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
                                 }
                 }    
         
         return logT;
     }
+    
+//**********************************************************RUN**********************************************************************************    
     @Override
     public void run() {
         log= new ArrayList();
