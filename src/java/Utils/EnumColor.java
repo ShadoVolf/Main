@@ -5,7 +5,7 @@
  */
 package Utils;
 
-  enum Color {
+  enum ColorCons {
     //Color end string, color reset
     RESET("\033[0m"),
 
@@ -81,7 +81,7 @@ package Utils;
 
     private final String code;
 
-    Color(String code) {
+    ColorCons(String code) {
         this.code = code;
     }
 

@@ -588,12 +588,13 @@ public class SaveIntoBase extends Connect{
    /**
     * Создает новую таблицу по имени скрипта указанного на сервере в таблице TestTablesSql 
     * @param Name Имя таблицы
+     * @param SQl_Table - имя таблицы со скриптами create
      * @return Возвращает TRUE если имется в базе данные для создания таблицы
     * @throws SQLException 
     */
-  public boolean CreateTable(String Name) throws SQLException{
+  public boolean CreateTable(String Name, String SQl_Table) throws SQLException{
       boolean result=false;
-      GetElementsArray t = new GetElementsArray("mySql","TestTablesSql");
+      GetElementsArray t = new GetElementsArray("mySql",SQl_Table);
       HashMap usl= new HashMap();
       usl.put("Sort", "0");
       usl.put("Name", Name);
@@ -607,12 +608,16 @@ public class SaveIntoBase extends Connect{
         st.execute(sql);
         st.close();
         st = base.createStatement();
-        String[] temp=datat.get("Data").toString().split("/");
-        ArrayList datalist=new ArrayList(Arrays.asList(temp));
-            for (Object Field:datalist){
-                sql=Field.toString();
-                st.execute(sql);
-            }
+        if (datat.containsKey("Data")){
+            if (datat.get("Data")!=null){
+            String[] temp=datat.get("Data").toString().split("/");
+            ArrayList datalist=new ArrayList(Arrays.asList(temp));
+                for (Object Field:datalist){
+                     sql=Field.toString();
+                     st.execute(sql);
+               }
+            }    
+        }       
         st.close();
         base.close();
         result=true;

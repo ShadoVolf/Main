@@ -8,6 +8,7 @@ package Admin.DB.Sync;
 import Admin.DB.BDService;
 import Admin.Servers.Servers;
 import Utils.SplitString;
+import Utils.Table;
 import java.sql.SQLException;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -88,9 +89,11 @@ public class DB_Sync implements Runnable{
      * @param mes Записывает сообщение в Лог
      */
     public void log_text(String mes){
-        System.out.println(mes);
+        //System.out.println(mes);
         log.add(mes);
     }
+ 
+    
     /**
      * Добавляет к логу данные из text
      * @param text данные лог
@@ -121,7 +124,12 @@ public class DB_Sync implements Runnable{
                         CurrentTable=db.TestTable(it_main.next().toString(), SlaveServers, MainServer, ControlServer); 
                             if (CurrentTable.size()>0){
                                     TableData.add(CurrentTable);   
-                                    log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
+                                    log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+
+                                            CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+
+                                            CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
+                                    Table tt = new Table();
+                                    tt.print_table(CurrentTable);
+                                    
                                 }
                 }    
         
@@ -193,10 +201,10 @@ log_text("Проверка наличия таблиц на сервере");
      SlaveServersOptions.add(sync_options);
     log_text("Сервер  "+server.get("Name").toString()+" Синхронизация "+sync_options.get("Sync").toString()+" Таймер синхронизации "+sync_options.get("Sync_Timer").toString()+" Время начала синхронизации "+sync_options.get("Start_Time").toString()); 
     if (RunSync){ 
-       // if (!server.get("IP").toString().equals("MES1")){
+        if (!server.get("IP").toString().equals("MES1")){
         DB_SYNC_SERVER_Timer server_start_timer= new DB_SYNC_SERVER_Timer ();
         server_start_timer.RunTimer(MainServer, ControlServer, server, TablesData, sync_options);
-        //}
+       }
     }
      //break;
  }

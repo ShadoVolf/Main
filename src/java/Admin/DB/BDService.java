@@ -10,6 +10,7 @@ import Admin.DB.Read.GetElementByID;
 import Admin.DB.Read.GetElementsArray;
 import Admin.DB.Write.SaveIntoBase;
 import Admin.Servers.ServerDate;
+import Utils.ConsoleColors;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -18,6 +19,7 @@ import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -346,19 +348,30 @@ public class BDService extends Connect{
                 int rowCount=main.GetCount(sort);
                 int bdCount=0;
                 ArrayList Table_Main_Data= new ArrayList();
+                System.out.println();    
+                System.out.print(ConsoleColors.CYAN);
+                System.out.print("Добавление " + String.valueOf(rowCount)+"  строк");
+                System.out.print(ConsoleColors.RESET);
+                System.out.println();
                     while(rowCount>0){
-                     setLog("Начато чтение данных... "+ServerDate.getTime());
+                    
+                    // setLog("Начато чтение данных... "+ServerDate.getTime());
                     sort.remove("SortWay");
                     sort.put("Sign", ">");
                     Table_Main_Data=main.GetArray(sort, null, bdCount, 2000);
-                    setLog("Завершено чтение данных... "+ServerDate.getTime());
-                    setLog("Начало записи данных в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000)); 
+                    //setLog("Завершено чтение данных... "+ServerDate.getTime());
+                    //setLog("Начало записи данных в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000)); 
                     st_slave.insertByBlockPR(Table_Main_Data, 50);
                     Table_Main_Data=null;
                     System.gc();
                     bdCount=bdCount+2000;
                     rowCount=rowCount-2000;
-                    setLog("Запись данных  завершена в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime());
+                    
+                    System.out.print(ConsoleColors.RED);
+                    System.out.print("Осталось -- " +String.valueOf(rowCount));
+                    System.out.print(ConsoleColors.RESET);
+                    System.out.println();
+                    //setLog("Запись данных  завершена в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime());
                        
                     }
   //*********************************************************************************************************************
@@ -748,15 +761,28 @@ public class BDService extends Connect{
      * @throws SQLException 
      */
     public boolean CreateTableIfNotExist(String TableName, HashMap server) throws SQLException{
+        return CreateTableIfNotExist(TableName, server,"TestTablesSql");
+    }
+   /**
+     * Создает отсутсвующию таблицу в БД на заданном сервере данные для создания должны быть в таблице SQL_Query на основном сервере
+     * @param TableName Название таблицы
+     * @param server Сервер в формате HashMap c данными сервера обязательные поля (IP, Port, Role, Login, Password)
+     * @param SQL_Query - название таблицы с данными для создания таблиц
+     * @return True если таблица создана
+     * @throws SQLException 
+     */
+    public boolean CreateTableIfNotExist(String TableName, HashMap server, String SQL_Query) throws SQLException{
         boolean result=false;
         ArrayList Tables=getTablesNames(server);
         if (!Tables.contains(TableName)){
-            SaveIntoBase st = new SaveIntoBase("mySql","TestTablesSql",server);
-            result=st.CreateTable(TableName);
+            SaveIntoBase st = new SaveIntoBase("mySql",SQL_Query,server);
+            result=st.CreateTable(TableName, SQL_Query);
         }
         
         return result;
-    }
+    } 
+    
+    
     /**
      * 
      * @param TableName Название таблицы
@@ -802,8 +828,8 @@ public class BDService extends Connect{
     * @return Возвращает HashMap с параметрами синхронизации таблицы table в соотвесвии с форматом таблицы bd_sync_tables
     * @throws SQLException 
     */ 
-   public HashMap TestTable(String table, ArrayList serverlist, HashMap MainServer, HashMap ControlServer) throws SQLException{
-       HashMap result= new HashMap();
+   public LinkedHashMap TestTable(String table, ArrayList serverlist, HashMap MainServer, HashMap ControlServer) throws SQLException{
+       LinkedHashMap result= new LinkedHashMap();
        String Table=table;
        if (!testBlockTables(table)){
        //result.put("Table_Name", Table);

@@ -1092,6 +1092,7 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${reference.MyDBF-1.jar}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${reference.JavaMarker-1.jar}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
+        <copyfiles files="${libs.ASCII1.8.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMarker.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>
@@ -1115,6 +1116,7 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${reference.MyDBF-1.jar}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${reference.JavaMarker-1.jar}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
+        <copyfiles files="${libs.ASCII1.8.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMarker.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>

@@ -8,6 +8,8 @@ package Admin.DB.Sync;
 import Admin.DB.BDService;
 import Admin.DB.Sync.MSSQL.LotsRKSyncRun;
 import Utils.SplitString;
+import Utils.Table;
+import Utils.TableList;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,6 +20,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang.StringUtils;
 import servlets.service.Loging;
+import Utils.TableList;
 
 /**
  * Класс синхронизации сервера
@@ -29,6 +32,7 @@ public class DB_SYNC_SERVER implements Runnable{
    private final HashMap ControlServer;
    private final HashMap SlaveServer;
    private final ArrayList TableSyncData;
+   private ArrayList NoTableData;
    private ArrayList log;
    private BDService db; 
    private ScheduledExecutorService Sheduler;
@@ -50,11 +54,13 @@ public class DB_SYNC_SERVER implements Runnable{
    public String getStatus(){
        return db.getServerSyncStatus(ControlServer, SlaveServer);
    }
+//****************************************************************RUN*******************************************************
     @Override
     public void run() {
     if (getStatus().equals("Run")){    
        try {
            Iterator it=TableSyncData.iterator();
+           NoTableData =  new ArrayList();
 //***********************************************************************************************
 //Устанавливаем статус синхронизации
 //*******************************************************************************************
@@ -89,8 +95,15 @@ while (it.hasNext()){
         TableName=CurrentTable.get("Table_Name").toString().toLowerCase();
         isTableExist=true;
     }
-    else {
-        log.add("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере!!!!");
+    else {   
+        if (db.CreateTableIfNotExist(TableName,SlaveServer,"sql_db_tables")){
+          log.add("Создана Таблица ["+TableName+"] ");  
+          TableName=CurrentTable.get("Table_Name").toString().toLowerCase();
+          isTableExist=true;
+        }
+        else {
+           log.add("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере!!!!"); 
+        }
         
     }
     if(isTableExist){
@@ -105,6 +118,8 @@ while (it.hasNext()){
         log.add("Статус синхронизации таблицы ["+TableName+"] "+CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString()+" %");
         log.add("Число строк таблицы ["+TableName+"] "+CurrentTable.get("Row_Count").toString());
         double SyncStatus=Double.valueOf(CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString());
+        Table ttt = new Table();
+        ttt.print_table_Status(CurrentTable, ServerNumber);
         if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("SyncType").toString().equals("Record")) {          
             int count=0;
             //************************************************************************************************
@@ -159,7 +174,7 @@ while (it.hasNext()){
     }
     else {
         log.add("Таблица "+TableName+" Отсуствует на сервере "+SlaveServer.get("IP").toString());
-        
+        NoTableData.add(TableName);
     }
 }
 db.setServerWorkStatus(ControlServer, SlaveServer, false);
@@ -167,6 +182,18 @@ long stop=System.currentTimeMillis()-start;
 String server_status=db.getServerSyncStatusValue(ControlServer, SlaveServer);
 db.setServerSyncData(ControlServer, SlaveServer, server_status, String.valueOf(stop));
 Loging.DB_LOG(MainServer, ControlServer,"Синхронизация mySQL IP "+SlaveServer.get("IP").toString(), SplitString.ArrayToString(getLog(), "\n"));
+//*****************************************Печать списка отстуствующих таблиц)******************************
+System.out.println("Отсутсвующие на сервере  таблицы "+SlaveServer.get("IP").toString());
+TableList tl = new TableList(2, "#", "Название").sortBy(0).withUnicode(false);
+int count=0;
+    for (Object row:NoTableData){
+        String temp = row.toString();
+        tl.addRow(String.valueOf(count),temp);
+        count++;
+        
+    }
+tl.print();
+//**************************************************************************************************************
        } catch (SQLException ex) {
            Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
        }
