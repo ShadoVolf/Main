@@ -91,7 +91,10 @@ public class BDService extends Connect{
               double SyncSum=0;
                   for (Object Rec:TablesData){
                      HashMap t=(HashMap)Rec;
-                    SyncSum=SyncSum+Double.valueOf(t.get(Server_N).toString());   
+                     if (t.get(Server_N)!=null){
+                        SyncSum=SyncSum+Double.valueOf(t.get(Server_N).toString());  
+                     }
+
                   }
         
               double SyncStatus=(SyncSum/TablesData.size());
@@ -577,13 +580,18 @@ public class BDService extends Connect{
             }
         }
         if(CurrentTable.get("Server2_Name")!=null){
+            
             if(CurrentTable.get("Server2_Name").toString().equals(SlaveServer.get("IP").toString())){
-                 result="2";
+                if (result==null){
+                     result="2";
+                }
             }
         }
         if(CurrentTable.get("Server3_Name")!=null){
           if(CurrentTable.get("Server3_Name").toString().equals(SlaveServer.get("IP").toString())){
-            result="3";
+              if (result==null){
+                    result="3";
+              }
         }
         }
         return result;
