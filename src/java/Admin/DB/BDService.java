@@ -343,12 +343,20 @@ public class BDService extends Connect{
                 ArrayList Fields = new ArrayList();
                 Fields.add(PrimaryIndex);
                 ArrayList tempMain=slave.GetArray(sort,Fields, 0, 1);
-                HashMap MTem=(HashMap)tempMain.get(0);
-                String MainIndex=MTem.get(PrimaryIndex).toString();
-                sort.put("Sign", ">");
-                sort.put(PrimaryIndex, MainIndex);
+                int rowCount;
+                if (tempMain.isEmpty()){
+                   rowCount = main.GetCount(null);
+                }
+                else {
+                    HashMap MTem=(HashMap)tempMain.get(0);
+                     String MainIndex=MTem.get(PrimaryIndex).toString();
+                     sort.put("Sign", ">");
+                     sort.put(PrimaryIndex, MainIndex);
+                     rowCount=main.GetCount(sort);
+                }
+                     
                 SaveIntoBase st_slave= new SaveIntoBase("mySql",TableName,SlaveServer);
-                int rowCount=main.GetCount(sort);
+                
                 int bdCount=0;
                 ArrayList Table_Main_Data= new ArrayList();
                 System.out.println();    
@@ -1026,12 +1034,17 @@ public class BDService extends Connect{
                 ArrayList tempMain=t_slave.GetArray(sort,Fields, 0, 1);
                 String MainIndex;
                 double countRows_s;
-                if (tempMain.size()>0){
+                double CountSlave = t_slave.GetElementsCount(null);
+                
+                if (tempMain.size()>0 & CountSlave>0){
                     HashMap MTem=(HashMap)tempMain.get(0);
                     MainIndex=MTem.get(PrimaryIndex).toString();
                     sort.put("Sign", ">");
                     sort.put(PrimaryIndex, MainIndex);
                    countRows_s=t_main.GetElementsCount(sort); //Получаем счетчик строк таблицы
+                }
+                else if(CountSlave==0){
+                    countRows_s=RowsCount;
                 }
                 else {
                    MainIndex="0"; 
@@ -1039,7 +1052,7 @@ public class BDService extends Connect{
                 }
                 
              if (RowsCount!=0){ //Если На основном сервере данные в таблице отсуствуют установить статус синхронизации 100
-                       double SyncStatus=((RowsCount-countRows_s)/RowsCount)*100;
+                       double SyncStatus=(1-(countRows_s/RowsCount))*100;
                         DecimalFormat decimalFormat = new DecimalFormat("#.#####");
                         result = decimalFormat.format(SyncStatus);
              } 

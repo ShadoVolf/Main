@@ -38,7 +38,7 @@ public class SaveIntoBase extends Connect{
     public SaveIntoBase(String DBType, String Table){
         this.DBType=DBType;
         this.Table=Table;
-        DataBaseName=NPK2ServerConstants.MYSQL_SERVER_DATABASE;
+        DataBaseName=NPK2ServerConstants.MYSQL_Main_Server.get("DB");
         Server=NPK2ServerConstants.MYSQL_Main_Server;
     }
    /* public SaveIntoBase(String DBType, String Table, HashMap Server){

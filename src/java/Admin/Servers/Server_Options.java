@@ -81,35 +81,35 @@ public class Server_Options {
        switch (Type) {
            case "mySql":
                Driver="com.mysql.jdbc.Driver";
-               IP=NPK2ServerConstants.MYSQL_SERVER_IP;
-               Port="3306";
-               DATABASE="coordinator";
-               USER=NPK2ServerConstants.MYSQL_SERVER_USER;
-               Password=NPK2ServerConstants.MYSQL_SERVER_PASSWORD;
+               IP=NPK2ServerConstants.MYSQL_Main_Server.get("IP");
+               Port=NPK2ServerConstants.MYSQL_Main_Server.get("Port");
+               DATABASE=NPK2ServerConstants.MYSQL_Main_Server.get("DB");
+               USER=NPK2ServerConstants.MYSQL_Main_Server.get("Login");
+               Password=NPK2ServerConstants.MYSQL_Main_Server.get("Password");
                break;
            case "MSSql":
                Driver="com.microsoft.sqlserver.jdbc.SQLServerDriver";
-               IP=NPK2ServerConstants.MSSQL_SERVER_IP;
-               DATABASE="RqSql";
-               Port="";
-               USER=NPK2ServerConstants.MSSQL_SERVER_USER;
-               Password=NPK2ServerConstants.MSSQL_SERVER_PASSWORD;
+               IP=NPK2ServerConstants.MSSQL_Server.get("IP");
+               DATABASE=NPK2ServerConstants.MSSQL_Server.get("DB");
+               Port=NPK2ServerConstants.MSSQL_Server.get("Port");
+               USER=NPK2ServerConstants.MSSQL_Server.get("Login");
+               Password=NPK2ServerConstants.MSSQL_Server.get("Password");
                break;
             case "MariaDB":
                Driver="org.mariadb.jdbc.Driver";
-               IP=NPK2ServerConstants.MYSQL_SERVER_IP;
-               Port="3306";
-               DATABASE="coordinator";
-               USER=NPK2ServerConstants.MYSQL_SERVER_USER;
-               Password=NPK2ServerConstants.MYSQL_SERVER_PASSWORD;
+               IP=NPK2ServerConstants.MYSQL_Main_Server.get("IP");
+               Port=NPK2ServerConstants.MYSQL_Main_Server.get("Port");
+               DATABASE=NPK2ServerConstants.MYSQL_Main_Server.get("DB");
+               USER=NPK2ServerConstants.MYSQL_Main_Server.get("Login");
+               Password=NPK2ServerConstants.MYSQL_Main_Server.get("Password");
                break;   
            default:
                Driver="com.mysql.jdbc.Driver";
-               IP=NPK2ServerConstants.MYSQL_SERVER_IP;
-               Port="3306";
+               IP=NPK2ServerConstants.MYSQL_Main_Server.get("IP");
+               Port=NPK2ServerConstants.MYSQL_Main_Server.get("Port");
                DATABASE="information_schema";
-               USER=NPK2ServerConstants.MYSQL_SERVER_USER;
-               Password=NPK2ServerConstants.MYSQL_SERVER_PASSWORD;
+               USER=NPK2ServerConstants.MYSQL_Main_Server.get("Login");
+               Password=NPK2ServerConstants.MYSQL_Main_Server.get("Password");
                break;
        }
         
