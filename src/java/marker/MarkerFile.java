@@ -117,7 +117,7 @@ public class MarkerFile {
  //*Добавляем маркировку знаков ОТК и ВП   
  
  //Добаляем маркировку ОТК РК386/РК379
- if (Options.get("РКНомер").toString().equals("18") || Options.get("РКНомер").toString().equals("19")){
+ if (Options.get("РКНомер").toString().equals("18") || Options.get("РКНомер").toString().equals("19") || Options.get("РКНомер").toString().equals("50")){
         if(Options.get("OTK")!=null & Options.get("OTK_Size")!=null){
             HashMap OTK = new HashMap();
             result.addAll(getOTK(Options.get("OTK_Size").toString(),Options.get("OTK").toString(), OTK));

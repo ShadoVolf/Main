@@ -32,15 +32,12 @@
     </editor-bookmarks>
     <open-files xmlns="http://www.netbeans.org/ns/projectui-open-files/2">
         <group>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/Admin/Servers/ServerDate.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/servlets/programs/programs.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/servlets/programs/Servlet/Ajax/LoadOptions.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/marker/Data.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/servlets/marker/createFile.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/servlets/marker/GetText.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/test/Admin/Servers/ServerDateNGTest.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/marker/SQL_Query.java</file>
-            <file>file:/D:/Documents/NetBeansProjects/Main/src/java/marker/MarkerFile.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/service/DB/Servlet/Get_DB_Tables_Sync_Status.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_SYNC_SERVER.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_Sync.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_SYNC_SERVER_Timer.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/BDService.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/marker/createFile.java</file>
         </group>
     </open-files>
 </project-private>
