@@ -724,6 +724,10 @@
         <servlet-name>Get_UserRole</servlet-name>
         <servlet-class>servlets.Login.Servlets.Ajax.Get_UserRole</servlet-class>
     </servlet>
+    <servlet>
+        <servlet-name>WriteArhiveFile</servlet-name>
+        <servlet-class>Utils.Ajaх.WriteArhiveFile</servlet-class>
+    </servlet>
     <servlet-mapping>
         <servlet-name>Dispatcher</servlet-name>
         <url-pattern>/Dispatcher</url-pattern>
@@ -1450,6 +1454,10 @@
     <servlet-mapping>
         <servlet-name>Get_UserRole</servlet-name>
         <url-pattern>/Get_UserRole</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>WriteArhiveFile</servlet-name>
+        <url-pattern>/WriteArhiveFile</url-pattern>
     </servlet-mapping>
     <session-config>
         <session-timeout>

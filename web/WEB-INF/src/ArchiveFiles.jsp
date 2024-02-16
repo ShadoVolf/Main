@@ -3,6 +3,7 @@
     Created on : 03.12.2012, 11:43:33
     Author     : User
 --%>
+<%@page import="Admin.Servers.Servers"%>
 <%@page import="Login.User"%>
 <%@page import="servlets.Options.NPK2ServerConstants"%>
 <%@page import="java.text.DecimalFormat"%>
@@ -269,7 +270,7 @@ window.onload = function () {
         <br> 
         <%
        ArchiveData ar = new ArchiveData();
-       HashMap<String,String> Filtr = new HashMap<String,String>();
+       HashMap<String,String> Filtr = new HashMap<>();
        Filtr.put("Date", archiveFiltr.getDate());
        Filtr.put("Month", archiveFiltr.getMonth());
        Filtr.put("Year", archiveFiltr.getYear());
@@ -336,7 +337,12 @@ window.onload = function () {
                     String size=String.valueOf(df.format(Double.valueOf(jktemp.get("Size").toString())/1024));
                     out.println("<td>"+size+"</td>");
                     out.println("<td>"+GetMachineByID.get(jktemp.get("Machine").toString()) +"</td>");
-                    String path=NPK2ServerConstants.FTP_PATH+jktemp.get("Path").toString()+"/"+jktemp.get("Name").toString();
+                    Servers s= new Servers();
+                    
+                    String server_dyr = NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_ACHIVE_DIRECTORY").toString();
+                    server_dyr = server_dyr.replace("\\Archive", "").replaceAll("\\s{2,}", " ").trim();
+                    String archive_dyr= jktemp.get("Path").toString().replace('/', '\\');
+                    String path=server_dyr+archive_dyr+"\\"+jktemp.get("Name").toString();
                     out.println("<td> <a href="+path+">Скачать</td>");           
                     out.println("</tr>");                                        
                    }

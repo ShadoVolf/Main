@@ -7,6 +7,7 @@ package servlets.SyncFiles;
 
 
 import Admin.DB.Connect.Connect;
+import Utils.FilesUtils;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -407,7 +408,7 @@ public class Files {
      boolean f=false;
      String FileName=data.get("FileName").toString();
      byte [] File=(byte[])data.get("File");
-     Servers s= new Servers();
+     //Servers s= new Servers();
      String Path = NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_DIRECTORY").toString();
      programs pr = new programs();
      HashMap options = pr.LoadProgramOptions(data.get("ID").toString());
@@ -425,9 +426,11 @@ public class Files {
                HashMap sav = new HashMap();
               
                String Type=pr.getMachineType(data.get("ID").toString());
-               //CompressFile z= new CompressFile(Path,NPK2ServerConstants.SERVER_SYNC_FILES_ACHIVE_DIRECTORY[s.getServerID()-1]+"\\"+folder,Type,folder);
+               //Добавление файла в архив сервера
                CompressFile z= new CompressFile(Path,NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_ACHIVE_DIRECTORY").toString()+"\\"+folder,Type,folder);
                boolean f2=z.addFileToZip(ServerName);
+               
+               
                sav.put("Name", ServerName);
                sav.put("Size", data.get("Size").toString());
                sav.put("ProgramID", data.get("ID").toString());

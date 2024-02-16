@@ -19,16 +19,16 @@ public class NPK2ServerConstants {
  
    public static final HashMap  <String, String> MYSQL_Main_Server= new HashMap<>();  
    static {
-       MYSQL_Main_Server.put("IP", "172.16.20.30");
-       //MYSQL_Main_Server.put("IP", "MES1");
+       //MYSQL_Main_Server.put("IP", "172.16.20.30");
+       MYSQL_Main_Server.put("IP", "MES1");
        MYSQL_Main_Server.put("DB", "coordinator");
-       MYSQL_Main_Server.put("Login", "root");
-       //MYSQL_Main_Server.put("Login", "xampp");
-       MYSQL_Main_Server.put("Password", "arcanum");
-       //MYSQL_Main_Server.put("Password", "43FPa!29S8HQeAW");
+       //MYSQL_Main_Server.put("Login", "root");
+       MYSQL_Main_Server.put("Login", "xampp");
+       //MYSQL_Main_Server.put("Password", "arcanum");
+       MYSQL_Main_Server.put("Password", "43FPa!29S8HQeAW");
        MYSQL_Main_Server.put("Port", "3306");
-       MYSQL_Main_Server.put("Driver", "mySql");
-       //MYSQL_Main_Server.put("Driver", "MariaDB");
+       //MYSQL_Main_Server.put("Driver", "mySql");
+       MYSQL_Main_Server.put("Driver", "MariaDB");
    }
      
    //Контрольный mySQL сервер  

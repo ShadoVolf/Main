@@ -148,9 +148,11 @@ public class Data {
         if(Options.get("Garmonica").toString().equals("1")){
                 row2=row2+"/"+garmonica;
             }
-        if(Options.get("Гармоника").toString().equals("1") & Integer.parseInt(Options.get("Всеклиматические").toString())>1){
+       if (Options.get("Всеклиматические")!=null){
+            if(Options.get("climat").toString().equals("1") & Integer.parseInt(Options.get("Всеклиматические").toString())>1){
                 row2=row2+"-В";
-            }   
+            } 
+       }
        if (Options.get("Корпус").toString().equals("12")){
                 row2="Г-"+row2;
             }

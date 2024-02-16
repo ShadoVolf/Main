@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.zip.GZIPOutputStream;
+import servlets.Options.NPK2ServerConstants;
 import servlets.SyncFiles.FileMask;
 
 /**
@@ -50,7 +51,50 @@ public class FilesUtils {
        
        return f2;
        
-    } 
+    }
+   /**
+    * Записывет файл на диск еслт файл существует добавляет в название фала "_"
+    * @param FileName имя файла
+    * @param Path Путь 
+    * @param File Файл
+    * @return True/ если запись прошла успешно
+    * @throws FileNotFoundException
+    * @throws IOException 
+    */ 
+    public static boolean WriteToDisk(String FileName,String Path,byte[] File) throws FileNotFoundException, IOException{
+     boolean f= true;
+     File file= new File(Path+"\\"+FileName);
+     if (file.exists()){
+         FileName="_"+FileName;
+     }
+ 
+     FileOutputStream t = new FileOutputStream(Path+"\\"+FileName);
+     t.write(File);
+     t.flush();
+     t.close();
+     
+     return f;
+ }   
+ /**
+  * Запись на диск архивного файла при синхронизации фалов с установок
+  * @param data формат (String FileName, String Directory, byte[] File
+  * @return True если запись выполнена
+  */   
+public static boolean WriteToAchive(HashMap data){
+    boolean result=false;
+    String FileName=data.get("FileName").toString();
+    byte [] File=(byte[])data.get("File");
+    String ServerPath=NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_ACHIVE_DIRECTORY").toString();
+    String Directory = data.get("Directory").toString();
+    String Path = ServerPath+"\\"+Directory;
+        try {
+            result=WriteToDisk(FileName,Path,File);
+        } catch (IOException ex) {
+            Logger.getLogger(FilesUtils.class.getName()).log(Level.SEVERE, null, ex);
+        }
+    return result;
+}
+    
     /**
      * Записывет Object в бинарный файл
      * @param Data - Данные
