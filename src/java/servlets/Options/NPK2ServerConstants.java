@@ -93,6 +93,10 @@ public class NPK2ServerConstants {
        }
        
    }
+   public static void set_SERVER_DIRECTORY(){
+      Servers ser =  new Servers();
+      SERVER_DIRECTORY = ser.getSyncDirectory(); 
+   }
     protected static void ErrorSend(String Mes){
           LogError log = new LogError();
            log.ErrorLog(Mes);

@@ -270,7 +270,7 @@ window.onload = function () {
         <br> 
         <%
        ArchiveData ar = new ArchiveData();
-       HashMap<String,String> Filtr = new HashMap<>();
+       HashMap<String,String> Filtr = new HashMap<String,String>();
        Filtr.put("Date", archiveFiltr.getDate());
        Filtr.put("Month", archiveFiltr.getMonth());
        Filtr.put("Year", archiveFiltr.getYear());
@@ -328,6 +328,7 @@ window.onload = function () {
                  
                  Vector Data=ar.getTable(tb);
                    out.println("<tr>");
+                 NPK2ServerConstants.set_SERVER_DIRECTORY();
                  for (int i=0;i<Data.size();i++){  
                          
                     HashMap jktemp = (HashMap)Data.get(i);
@@ -337,12 +338,13 @@ window.onload = function () {
                     String size=String.valueOf(df.format(Double.valueOf(jktemp.get("Size").toString())/1024));
                     out.println("<td>"+size+"</td>");
                     out.println("<td>"+GetMachineByID.get(jktemp.get("Machine").toString()) +"</td>");
-                    Servers s= new Servers();
                     
-                    String server_dyr = NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_ACHIVE_DIRECTORY").toString();
-                    server_dyr = server_dyr.replace("\\Archive", "").replaceAll("\\s{2,}", " ").trim();
-                    String archive_dyr= jktemp.get("Path").toString().replace('/', '\\');
-                    String path=server_dyr+archive_dyr+"\\"+jktemp.get("Name").toString();
+                    String server_dyr = NPK2ServerConstants.get_SERVER_DIRECTORY().get("WEB_FILES_ARCHIVE").toString();
+                    //server_dyr = server_dyr.replace("\\Archive", "").replaceAll("\\s{2,}", " ").trim();
+                    String archive_dyr= jktemp.get("Path").toString().replace("//", "/");
+                    //String archive_dyr= jktemp.get("Path").toString();
+                    String path=server_dyr+archive_dyr+"/"+jktemp.get("Name").toString();
+                    //path = 
                     out.println("<td> <a href="+path+">Скачать</td>");           
                     out.println("</tr>");                                        
                    }
