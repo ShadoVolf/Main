@@ -76,7 +76,7 @@ public class NPK2ServerConstants {
    public static final String[] ControlServerTablesList={"bd_sync_tables","db_mssql_sync_log","db_sync_log","slave_servers_list","synctablesrq","test"};
    
    public static final String[] BlockTables={"Psi_stat_","configuration_","crystal_data_","lianoz_new_","numbercurrent_","post_process_data_",
-       "setup_data_", "setup_file_headers_","transat_temp_","transatconfig_","Test_","test","KH7700_config_","KH7700_temp_"};
+       "setup_data_", "setup_file_headers_","transat_temp_","transatconfig_","Test_","test","KH7700_config_","KH7700_temp_","kh7700_config_","kh7700_temp_"};
    private static HashMap SERVER_DIRECTORY;
   /**
    * Возвращает рабочии директории сервера
