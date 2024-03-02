@@ -7,7 +7,7 @@ package servlets.SyncFiles;
 
 
 import Admin.DB.Connect.Connect;
-import Utils.FilesUtils;
+import Admin.DB.Write.SaveIntoBase;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,16 +23,12 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Vector;
-
-
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
-
 import servlets.service.GetElementByID;
 import servlets.service.GetElementsArray;
 import servlets.service.LogError;
 import servlets.service.Loging;
-import servlets.service.SaveIntoBase;
 import Utils.ServerDate;
 import servlets.service.Servers;
 
@@ -130,9 +126,9 @@ public class Files {
                                 sav.put("Date", ServerDate.get());
                                 SaveIntoBase ss = new SaveIntoBase("mySql","Machine_Call_Files");
                                 HashMap usl1=new HashMap();
-                                usl1.put("Name", data1.get("Name").toString());
+                                usl1.put("Name", data1.get("File").toString());
                                 usl1.put("Machine_ID", M_ID);
-                                ss.update(usl, sav);
+                                ss.update(usl1, sav);
                                 
                             }
                         }

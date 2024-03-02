@@ -144,7 +144,12 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
               }
           }
       }
-     WriteToMSFiles(allData);
+      try {
+            WriteToMSFiles(allData);
+      }
+      catch (Exception ex){
+        Error("Ошибка отправки файла в таблицу MS_Files "+machine.get("Type").toString());  
+      }
     return result;  
   }  
  /**
@@ -168,6 +173,7 @@ private boolean WriteToMSFiles(ArrayList Data){
         try {
             result=st.insert(save, null, "Data");
         } catch (SQLException ex) {
+             Error("Ошибка отправки файла в таблицу MS_Files "+machine.get("Type").toString());
             Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
         }
     return result;

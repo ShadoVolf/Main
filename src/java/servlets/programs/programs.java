@@ -232,6 +232,8 @@ public class programs {
      data.put("IP", IP);
      GetElementByID t1 = new GetElementByID("mySql","Program_Status");
      SaveIntoBase t= new SaveIntoBase("mySql","Program_Status");
+     if (ID!=null & Type!=null & IP!=null){
+     
         try {
             if (t1.get(ID,"Status", "Program_ID")!=null){
              
@@ -258,6 +260,14 @@ public class programs {
                 Error(mes);  
      f=false;
         } 
+     }  
+     else {
+         if (IP==null){
+             IP ="Error";
+         }
+       String mes="Ошибка обновления статуса программы ID"+ID+"Программа "+Type+"IP  "+ IP;  
+       Error(mes);
+     }
      return f;
  }
  public boolean setStatus(String ID){
