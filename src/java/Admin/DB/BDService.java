@@ -11,6 +11,7 @@ import Admin.DB.Read.GetElementsArray;
 import Admin.DB.Write.SaveIntoBase;
 import Admin.Servers.ServerDate;
 import Utils.ConsoleColors;
+import Utils.Utility;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -318,7 +319,7 @@ public class BDService extends Connect{
      public ArrayList makeAddRowsIndex(HashMap MainServer, HashMap ControlServer, HashMap SlaveServer, HashMap CurrentTable,String TableName){
         log= new ArrayList();
         String server_N=getSlaveServerN(CurrentTable, SlaveServer);
-            setLog("Начата полная синхронизация таблицы "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
+            setLog("Начата синхронизация таблицы c добавлением по индексу"+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
             long start = System.currentTimeMillis();
             double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
             boolean sync;
@@ -358,33 +359,44 @@ public class BDService extends Connect{
                 SaveIntoBase st_slave= new SaveIntoBase("mySql",TableName,SlaveServer);
                 
                 int bdCount=0;
-                ArrayList Table_Main_Data= new ArrayList();
+                ArrayList Table_Main_Data;
                 System.out.println();    
                 System.out.print(ConsoleColors.CYAN);
                 System.out.print("Добавление " + String.valueOf(rowCount)+"  строк");
                 System.out.print(ConsoleColors.RESET);
                 System.out.println();
                     while(rowCount>0){
-                    
-                    // setLog("Начато чтение данных... "+ServerDate.getTime());
+
                     sort.remove("SortWay");
                     sort.put("Sign", ">");
                     Table_Main_Data=main.GetArray(sort, null, bdCount, 2000);
-                    //setLog("Завершено чтение данных... "+ServerDate.getTime());
-                    //setLog("Начало записи данных в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000)); 
-                    st_slave.insertByBlockPR(Table_Main_Data, 50);
+                    //Удаляем совпадения по главному ключу
+                     HashMap new_temp = Utility.ArrayList_To_HashMap(Table_Main_Data, PrimaryIndex);
+                        ArrayList NewDataTemp = new ArrayList();
+                        for (Object key: new_temp.keySet()){
+                            NewDataTemp.add(new_temp.get(key));
+                        }
+                    st_slave.insertByBlockPR(NewDataTemp, 100);
                     Table_Main_Data=null;
                     System.gc();
                     bdCount=bdCount+2000;
                     rowCount=rowCount-2000;
+                    if (rowCount<0){
+                        rowCount=0;
+                    }
                     
                     System.out.print(ConsoleColors.RED);
                     System.out.print("Осталось -- " +String.valueOf(rowCount));
                     System.out.print(ConsoleColors.RESET);
                     System.out.println();
-                    //setLog("Запись данных  завершена в  "+ CurrentTable.get("Table_Name").toString()+ " сервера "+SlaveServer.get("IP").toString()+"  "+ServerDate.getTime());
-                       
+  
                     }
+                    //Прверяем статус синхронизации
+                 HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
+                 SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
+                  if (SyncStatus>100.5){
+                        clearTable(MainServer, SlaveServer, C_Table,TableName, 500, PrimaryIndex);  
+                    }   
   //*********************************************************************************************************************
  //Снимаем статус синхронизации и изменяем данные на таблицу
  //*********************************************************************************************************************
@@ -409,8 +421,261 @@ public class BDService extends Connect{
         
         return log;
     }
+     /**
+      * Синхронизация больших таблиц с полной проверкой содержимого
+      * @param MainServer -  основной сервер
+      * @param ControlServer - контрольный сервер
+      * @param SlaveServer - Доп сервер
+      * @param CurrentTable - Текущая таблица
+      * @param TableName - имя таблицы
+     * @param BlockSize Размер блока чтения/записи
+      * @return 
+      */
+   public ArrayList makeRecordIndex(HashMap MainServer, HashMap ControlServer, HashMap SlaveServer, HashMap CurrentTable,String TableName, int BlockSize){
+       log= new ArrayList();
+        String server_N=getSlaveServerN(CurrentTable, SlaveServer);
+            setLog("Начата синхронизация таблицы с проверкой содержимого "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
+            long start = System.currentTimeMillis();
+            double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
+            boolean sync;
+            sync = SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").equals("1");
+            if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
+                try {
+ //***********************************************************************************************************************
+ //Устанавливаем статус таблицы в синхронизацию WORK=1
+  //**********************************************************************************************************************
+                setSyncStatus(ControlServer,CurrentTable);
+ //*************************************************************************************************************************
+ //Получаем данные таблицы
+//************************************************************************************************************************    
+                GetElementsArray main= new GetElementsArray("mySql",CurrentTable.get("Table_Name").toString(),MainServer); 
+                GetElementsArray slave= new GetElementsArray("mySql",TableName,SlaveServer);
+                SaveIntoBase st_slave= new SaveIntoBase("mySql",TableName,SlaveServer);
+                String PrimaryIndex=main.getPrimaryKey(null);
+                HashMap sort= new HashMap();  // формируем сортировку по основному индексу таблицы
+                if (PrimaryIndex!=null){
+                    sort.put("Sort", PrimaryIndex);
+                    sort.put("SortWay", "DESC");
+                }
+                int rowCount;
+                rowCount = main.GetCount(null);
+                System.out.println();    
+                System.out.print(ConsoleColors.CYAN);
+                System.out.print("Всего  " + String.valueOf(rowCount)+"  строк");
+                System.out.print(ConsoleColors.RESET);
+                System.out.println();
+                int count = 0;
+                ArrayList NewData = new ArrayList(); // Отстуствующие на доп сервере строки
+                ArrayList UpdateData = new ArrayList(); // Измененнные строки
+                while (rowCount>0){
+                    ArrayList MainData =  main.GetArray(sort, null, count, BlockSize); // Получаем блок данных с основной таблицы
+                        if (!MainData.isEmpty()){ // Если размер блока больше 0
+                            for (Object row:MainData){ //Цикл по всем строчкам полученного блока
+                                HashMap temp_row = (HashMap)row;
+                                HashMap usl = new HashMap();
+                                       usl.put(PrimaryIndex, temp_row.get(PrimaryIndex).toString());
+                                ArrayList SlaveRow = slave.GetArray(usl, null, 0, 1);
+                                if (SlaveRow.isEmpty()){ //Если строчки нет на доп сервере добавляем ее в список на запись
+                                    NewData.add(temp_row);
+                                }
+                                else {
+                                    String mainStrdata=StringUtils.join(temp_row.values(), "/"); //Обьединяем все данные в строке в одну строку
+                                    HashMap gtSlave= (HashMap)SlaveRow.get(0);
+                                    String slaveStrdata=StringUtils.join(gtSlave.values(), "/");//Обьединяем все данные в строке в одну строку
+                                     if (!mainStrdata.equals(slaveStrdata)){   // Если строки не равны добавляем строку в список обнления
+                                        UpdateData.add(temp_row);           
+                                     }
+                                }
+                            }
+                        }
+                    //задаем смещение для следующего блока    
+                    rowCount = rowCount - BlockSize;
+                    if (rowCount < 0){
+                        rowCount = 0;
+                    }
+                    count = count + BlockSize;
+                    //*********************************************************************************************
+                    if (NewData.size()>=BlockSize){ // Если размер массива записываемых строк больше или равен размеру блока записываем данные на доп сервер 
+                         System.out.print(ConsoleColors.GREEN_BACKGROUND);
+                         System.out.print("Запись -- " +NewData.size()+" новых строк");
+                        HashMap new_temp = Utility.ArrayList_To_HashMap(NewData, PrimaryIndex);
+                        ArrayList NewDataTemp = new ArrayList();
+                        for (Object key: new_temp.keySet()){
+                            NewDataTemp.add(new_temp.get(key));
+                        }
+                        st_slave.insertByBlockPR(NewDataTemp, 100);
+                        NewData  =  new ArrayList();
+                        System.gc();
+                        System.out.print("  *** Завершена ");
+                         System.out.print(ConsoleColors.RESET);
+                         System.out.println(); 
+                    }
+                    //*********************************************************************************************************
+                    if (UpdateData.size()>=BlockSize){ // Есди размер массива обновляемых данных больше размера блока записываем данные в БД
+                        System.out.print(ConsoleColors.YELLOW_BACKGROUND);
+                        System.out.print("Обновление -- " +UpdateData.size()+" новых строк");
+                        for (Object UpdateRecord:UpdateData){
+                            HashMap update=(HashMap)UpdateRecord;
+                            HashMap usl = new HashMap();
+                            usl.put(PrimaryIndex, update.get(PrimaryIndex).toString());
+                            st_slave.UpdatePR(usl, update,null);
+                        }
+                        UpdateData =  new ArrayList();
+                        System.gc();
+                        System.out.print("  *** Завершена ");
+                        System.out.print(ConsoleColors.RESET);
+                        System.out.println(); 
+                    }
+                    System.out.print(ConsoleColors.RED);
+                    System.out.print("Осталось -- " +String.valueOf(rowCount));
+                    System.out.print(ConsoleColors.RESET);
+                    System.out.println(); 
+                }
+                //Запись строк 
+                         System.out.print(ConsoleColors.GREEN_BACKGROUND);
+                         System.out.print("Запись -- " +NewData.size()+" новых строк");
+                         HashMap new_temp = Utility.ArrayList_To_HashMap(NewData, PrimaryIndex);
+                        ArrayList NewDataTemp = new ArrayList();
+                        for (Object key: new_temp.keySet()){
+                            NewDataTemp.add(new_temp.get(key));
+                        }
+                        st_slave.insertByBlockPR(NewDataTemp, 100);
+                        NewData  =  new ArrayList();
+                        System.gc();
+                        System.out.print("  *** Завершена ");
+                         System.out.print(ConsoleColors.RESET);
+                         System.out.println(); 
+                 //Обновление строк
+                  System.out.print(ConsoleColors.YELLOW_BACKGROUND);
+                        System.out.print("Обновление -- " +UpdateData.size()+" новых строк");
+                        for (Object UpdateRecord:UpdateData){
+                            HashMap update=(HashMap)UpdateRecord;
+                            HashMap usl = new HashMap();
+                            usl.put(PrimaryIndex, update.get(PrimaryIndex).toString());
+                            st_slave.UpdatePR(usl, update,null);
+                        }
+                        UpdateData =  new ArrayList();
+                        System.gc();
+                        System.out.print("  *** Завершена ");
+                        System.out.print(ConsoleColors.RESET);
+                        System.out.println(); 
+  //*********************************************************************************************************************
+  //Прверяем статус синхронизации
+  HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
+  SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
+  if (SyncStatus>100.05){
+      clearTable(MainServer, SlaveServer, C_Table,TableName, BlockSize, PrimaryIndex);  
+  }
+  
+  //*********************************************************************************************************************
+  //*********************************************************************************************************************
+ //Снимаем статус синхронизации и изменяем данные на таблицу
+ //*********************************************************************************************************************
+                long stop = System.currentTimeMillis()-start;
+                clearSyncStatus(ControlServer,CurrentTable,stop,server_N);
+                 setLog("Синхронизация таблицы  "+CurrentTable.get("Table_Name").toString()+" с сервера "+MainServer.get("IP").toString()+" на сервер " +
+                  SlaveServer.get("IP").toString()+ " завершена " +ServerDate.getTime()); 
+
+            } catch (SQLException ex) {
+                setLog(ex.toString());
+                Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
+            }
+            }
+            else {
+                 if (sync){
+                 setLog("Cинхронизация таблицы "+CurrentTable.get("Table_Name").toString()+" не требуется");    
+                }
+                else {
+                   setLog("Cинхронизация таблицы "+CurrentTable.get("Table_Name").toString()+" завершена"); 
+                }
+            }
+        
+        return log;
+   } 
+   /**
+    * Удаление лишних строк на дополнительном сервере
+    * @param MainServer
+    * @param SlaveServer
+    * @param CurrentTable
+    * @param TableName
+    * @param BlockSize
+    * @param PrimaryIndex 
+    */
+   private void clearTable(HashMap MainServer, HashMap SlaveServer, HashMap CurrentTable,String TableName, int BlockSize, String PrimaryIndex) throws SQLException{
+     GetElementsArray main= new GetElementsArray("mySql",CurrentTable.get("Table_Name").toString(),MainServer); 
+     GetElementsArray slave= new GetElementsArray("mySql",TableName,SlaveServer);
+     SaveIntoBase st_slave= new SaveIntoBase("mySql",TableName,SlaveServer);
+     
+      HashMap sort= new HashMap();  // формируем сортировку по основному индексу таблицы
+                if (PrimaryIndex!=null){
+                    sort.put("Sort", PrimaryIndex);
+                    sort.put("SortWay", "DESC");
+                }
+      int slaveCount = slave.GetCount(null);
+      System.out.println();    
+      System.out.print(ConsoleColors.CYAN);
+      System.out.println("Удаление лишних записей..."); 
+      System.out.print("Всего  " + String.valueOf(slaveCount)+"  строк");
+      System.out.print(ConsoleColors.RESET);
+      ArrayList Fields  = new ArrayList();
+      Fields.add(PrimaryIndex);
+      int count = 0;
+       ArrayList DeleteList = new ArrayList();
+      while (slaveCount>0){
+            ArrayList SlaveData =  main.GetArray(sort, Fields, count, BlockSize*5); // Получаем блок данных с основной таблицы
+                if (!SlaveData.isEmpty()){
+                    for (Object Row:SlaveData){ // цикл по всем позициям блока
+                        HashMap temp_row = (HashMap)Row;
+                        HashMap usl = new HashMap();
+                        usl.put(PrimaryIndex, temp_row.get(PrimaryIndex).toString());
+                        ArrayList MainData = main.GetArray(usl, Fields, 0, 1); //Получаем данные из основной таблицы
+                        if (MainData.isEmpty()){  // если данные отсутсвуют добавляем строчку в лист удаления
+                            DeleteList.add(temp_row);
+                        }
+                        
+                    }
+                    
+                }
+               if (DeleteList.size()>=BlockSize){ // Если размер массива записываемых строк больше или равен размеру блока записываем данные на доп сервер 
+                         System.out.print(ConsoleColors.RED_BACKGROUND);
+                         System.out.print("Удаление -- " +DeleteList.size()+"  строк");
+                         for (Object DeleteRecord:DeleteList){
+                            HashMap delete=(HashMap)DeleteRecord;
+                            HashMap usl = new HashMap();
+                            usl.put(PrimaryIndex, delete.get(PrimaryIndex).toString());
+                            st_slave.delete(usl);
+                        }
+                        DeleteList  =  new ArrayList();
+                        System.gc();
+                        System.out.print("  *** Завершено ");
+                         System.out.print(ConsoleColors.RESET);
+                         System.out.println(); 
+               }
+          //задаем спещение на новый блок     
+               count = count + BlockSize*5;
+               slaveCount = slaveCount - BlockSize*5;
+               if (slaveCount<0){
+                   slaveCount = 0;
+               }
+      }
+  //Удаляем оставшиесф строки    
+       System.out.print(ConsoleColors.RED_BACKGROUND);
+       System.out.print("Удаление -- " +DeleteList.size()+"  строк");
+        for (Object DeleteRecord:DeleteList){
+             HashMap delete=(HashMap)DeleteRecord;
+             HashMap usl = new HashMap();
+             usl.put(PrimaryIndex, delete.get(PrimaryIndex).toString());
+             st_slave.delete(usl);
+        }
+        DeleteList  =  new ArrayList();
+        System.gc();
+        System.out.print("  *** Завершено ");
+        System.out.print(ConsoleColors.RESET);
+        System.out.println(); 
+       
+   }
   /**
-   * 
+   * Синхронизирует две таблицы проверяя одинаковость данных в каждой строке. Сразу грузит данные с двух таблиц
    * @param MainServer
    * @param ControlServer
    * @param SlaveServer
@@ -465,6 +730,15 @@ public class BDService extends Connect{
                 usl.put(PrimaryIndex, update.get(PrimaryIndex).toString());
                 st.UpdatePR(usl, update,null);
             }
+            
+            //Прверяем статус синхронизации
+        HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
+        double SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
+            if (SyncStatus>100.2){
+                 clearTable(MainServer, SlaveServer, C_Table,TableName, 500, PrimaryIndex);  
+             }
+            
+            
           long stop = System.currentTimeMillis()-start;
           setLog("Снимаем статус занято с таблицы "+ServerDate.getDB_STR());
                 clearSyncStatus(ControlServer,CurrentTable,stop,server_N);
@@ -638,7 +912,7 @@ public class BDService extends Connect{
             long start = System.currentTimeMillis();
             double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
             boolean sync;
-            sync = SyncStatus<100 || SyncStatus>100.1;
+            sync = SyncStatus<100 || SyncStatus>100.1 || CurrentTable.get("Force").equals("1");
             if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
                 
   //***********************************************************************************************************************
@@ -827,8 +1101,8 @@ public class BDService extends Connect{
      */
     private boolean testBlockTables(String table){
         boolean result=false;
-        for (String str:NPK2ServerConstants.BlockTables){
-            if (table.contains(str)){
+        for (Object str:NPK2ServerConstants.getBlokTables()){
+            if (table.contains(str.toString())){
                 result=true;
                 break;
             }
@@ -957,6 +1231,7 @@ public class BDService extends Connect{
        if (Table_Options.size()>0){
            result.put("Sync", Table_Options.get("Sync").toString());
            result.put("Work", Table_Options.get("Work").toString());
+           result.put("Force", Table_Options.get("Force").toString());
            result.put("SyncType", Table_Options.get("SyncType"));
            result.put("Server1_Sync_Time", Table_Options.get("Server1_Sync_Time"));
            result.put("Server2_Sync_Time", Table_Options.get("Server2_Sync_Time"));

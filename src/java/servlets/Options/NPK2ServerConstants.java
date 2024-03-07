@@ -4,8 +4,14 @@
  */
 package servlets.Options;
 
+import Admin.DB.Read.GetElementsArray;
 import Admin.Servers.Servers;
+import Utils.Utility;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import servlets.service.LogError;
 
 
@@ -75,8 +81,7 @@ public class NPK2ServerConstants {
    
    public static final String[] ControlServerTablesList={"bd_sync_tables","db_mssql_sync_log","db_sync_log","slave_servers_list","synctablesrq","test"};
    
-   public static final String[] BlockTables={"Psi_stat_","configuration_","crystal_data_","lianoz_new_","numbercurrent_","post_process_data_",
-       "setup_data_", "setup_file_headers_","transat_temp_","transatconfig_","Test_","test","KH7700_config_","KH7700_temp_","kh7700_config_","kh7700_temp_"};
+   private static  ArrayList BlockTables;
    private static HashMap SERVER_DIRECTORY;
   /**
    * Возвращает рабочии директории сервера
@@ -101,5 +106,25 @@ public class NPK2ServerConstants {
           LogError log = new LogError();
            log.ErrorLog(Mes);
            log.ErrorMail(Mes);
-     } 
+     }
+    /**
+     * Получает список паттернов для блокировки синхронизируемых таблиц
+     * @return 
+     */
+    public static ArrayList getBlokTables(){
+        if (BlockTables==null){
+            BlockTables =  new ArrayList();
+            if (BlockTables.isEmpty()){
+                GetElementsArray t = new GetElementsArray("mySql","sql_block_tables");
+                    try {
+                         ArrayList result_temp= t.GetArray(null, null, 0, 0);
+                         BlockTables =  Utility.Table_To_ArrayList(result_temp, "Name");
+                         } catch (SQLException ex) {
+                             Logger.getLogger(NPK2ServerConstants.class.getName()).log(Level.SEVERE, null, ex);
+                        }
+            }
+        }
+        
+        return BlockTables;
+    }
 }

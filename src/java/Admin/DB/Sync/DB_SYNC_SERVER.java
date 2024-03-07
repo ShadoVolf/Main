@@ -120,7 +120,7 @@ while (it.hasNext()){
         double SyncStatus=Double.valueOf(CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString());
         Table ttt = new Table();
         ttt.print_table_Status(CurrentTable, ServerNumber);
-        if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("SyncType").toString().equals("Record")) {          
+        if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").toString().equals("1")) {          
             int count=0;
             //************************************************************************************************
             //Проверяем свободна ли текущая таблица и если нет ждем с интревалом в 20 сек. но не более 5 минут пока освободится
@@ -165,6 +165,11 @@ while (it.hasNext()){
                     temp_log=db.makeRecord(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
                     log.addAll(temp_log);
                     break;
+                 case ("RecordIndex"):
+                    temp_log=db.makeRecordIndex(MainServer, ControlServer, SlaveServer, CurrentTable, TableName,1000);
+                    log.addAll(temp_log);
+                    break;   
+        
             }
             
         }

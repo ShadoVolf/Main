@@ -113,6 +113,34 @@ public class Utility {
        return result;
    }
   
-  
-  
+   /**
+    * Преобразует данные из формата DataFraim ArrrayList из HashMap в Список ArrayList заданных полей
+    * @param data данные таблица
+    * @param Field - поле выборки
+    * @return 
+    */
+    public static ArrayList Table_To_ArrayList(ArrayList data, String Field){
+        ArrayList result= new ArrayList();
+        for (Object tempdata:data){
+            HashMap temp= (HashMap)tempdata;
+            String Temp_Name=temp.get(Field).toString();
+            result.add(Temp_Name);
+        }
+        
+        return result;
+    } 
+     /**
+     * Преобразовывает ArrayList из HashMap в HashMap с указанным полем в качестве ключа
+     * @param list - Список
+     * @param key - Имя поля
+     * @return 
+     */
+    public static HashMap ArrayList_To_HashMap(ArrayList<HashMap> list, String key){
+        HashMap result= new HashMap();
+        for (HashMap rec:list){
+            result.put(rec.get(key).toString(),rec);   
+        }
+        
+        return result;
+    }
 }
