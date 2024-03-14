@@ -26,6 +26,7 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import servlets.service.LogError;
 
 
 /**
@@ -92,85 +93,7 @@ public class SetMarker extends HttpServlet {
      
      
  }
-/* private static boolean isPSI(MarkerData m){
-        boolean t =false;
-         
-   
-        try {
-            
-           Connection base = Connect.getConnection("mySql");
-            PreparedStatement statement = base.prepareStatement("Select Count(*) from `psi` where MSK='"+m.Msk+"'");
-            ResultSet rs = statement.executeQuery();
-            rs.first();
-            if (rs.getInt(1)>0){
-            t=true;
-            }
-            else {
-                t=false;
-            }
-          
-          
-            statement.close();
-            base.close();
-        
-        
-        }
-        catch (SQLException ex) {
-        System.err.print("Error  is psi");
-        }
-        
-        
-        return t;
-     
-     
- }
- /*private static String getSpcKorpus(String msk,String spc){
-         String t =null;
-         int temp=getTextOptions.getKorpus(spc);
-                 
-           
-           String sql4=null;
-           
-   
-        try {
-            
-            Connection base = Connect.getConnection("MSSql");
-            if (temp==0){
-            String sql2="Select * from МСК  where мскРеал='"+msk+"'";
-            PreparedStatement spcst = base.prepareStatement(sql2);
-            ResultSet spcrs =spcst.executeQuery();
-            spcrs.next();
-            String nom=spcrs.getString("КодНоменклатуры");
-            spcst.close();
-            String sql3="Select * from Номенклатура  where номенклатура='"+nom+"'";
-            PreparedStatement spcst1 = base.prepareStatement(sql3);
-            ResultSet spcrs1 =spcst1.executeQuery();
-            spcrs1.next();
-            String korkod=spcrs1.getString("Корпус");
-            spcst1.close();
-            sql4="Select * from НомКорпусы  where Код='"+korkod+"'";
-            }
-            else {
-              sql4="Select * from НомКорпусы  where Код='"+String.valueOf(temp)+"'";  
-            }
-            PreparedStatement spcst2 = base.prepareStatement(sql4);
-            ResultSet spcrs2 =spcst2.executeQuery();
-            spcrs2.next();
-            t=spcrs2.getString("Корпус");
-            spcst2.close();
-            
-            base.close();
-        
-        
-        }
-        catch (SQLException ex) {
-        System.err.print("Error  get spc korpus");
-        
-        }
-         
-        
-        return t;
-    } */
+
     public static void setMarker(MarkerData m){
         
              
@@ -209,28 +132,22 @@ public class SetMarker extends HttpServlet {
 
     }
      public static void setMarkerRQ(MarkerData m){
-        
-             
-   
-        try {
-            
-            Connection base = Connect.getConnection("MSSql");
+
+            try (Connection base = Connect.getConnection("MSSql")) {
                 String sql;
-            Statement st = base.createStatement();
-           
-            sql="Update МСК set НомераРК='"+m.BeginN+"..."+m.EndN+"' where мскРеал='"+m.Msk+"'";
-                   
-           
-            st.executeUpdate(sql);
-            st.close();
-            
-            
-            base.close();
-        
-        
-        }
+                try (Statement st = base.createStatement()) {
+                    sql="Update [МСК] WITH (ROWLOCK, XLOCK, HOLDLOCK) set [НомераРК]='"+m.BeginN+"..."+m.EndN+"' where [мскРеал]='"+m.Msk+"'";
+                    st.executeUpdate("BEGIN TRANSACTION");
+                    st.executeUpdate(sql);
+                    st.executeUpdate("WAITFOR DELAY '00:00:03'");
+                    st.executeUpdate("COMMIT TRANSACTION");
+                    
+                }
+            }
+
         catch (SQLException ex) {
-            
+            LogError log = new LogError();
+            log.ErrorLog("Ошибка записи в MSSQL "+m.Msk);
         System.err.print("Error  set Marker");
         }
 

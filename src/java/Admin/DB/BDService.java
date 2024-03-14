@@ -563,10 +563,10 @@ public class BDService extends Connect{
   //Прверяем статус синхронизации
   HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
   SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
-  if (SyncStatus>100.05){
+  /*if (SyncStatus>100.05){
       clearTable(MainServer, SlaveServer, C_Table,TableName, BlockSize, PrimaryIndex);  
   }
-  
+  */
   //*********************************************************************************************************************
   //*********************************************************************************************************************
  //Снимаем статус синхронизации и изменяем данные на таблицу
