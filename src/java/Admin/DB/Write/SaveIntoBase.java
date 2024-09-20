@@ -371,6 +371,12 @@ public class SaveIntoBase extends Connect{
     base.close();
     return s;
  }  
+ /**
+  * Удаление строки из БД mysql по условию
+  * @param usl
+  * @return
+  * @throws SQLException 
+  */
  public boolean delete(HashMap usl) throws SQLException{
      boolean s=false; 
     Connection base=Connect.getConnection("mySql", Server);
@@ -389,6 +395,29 @@ public class SaveIntoBase extends Connect{
         base.close();
      return s;
  }
+ /**
+  * Удаление строк из БД RQ по условию
+  * @param usl
+  * @return
+  * @throws SQLException 
+  */
+ public boolean deleteRQ(HashMap usl) throws SQLException{
+     boolean s=false; 
+        try (Connection base = Connect.getConnection("MSSql", Server); Statement st = base.createStatement()) {
+            StringBuilder builder = new StringBuilder();
+            builder.append("Delete from [").append(Table).append("] where ");
+            Set gg=usl.keySet();
+            Object[] te1=gg.toArray();
+            for (int i=0;i<usl.size();i++){
+                builder.append(Utils.Utility.getDBSeparator(DBType)[0]);
+                builder.append(te1[i].toString()).append(Utils.Utility.getDBSeparator(DBType)[1]).append("='").append(usl.get(te1[i].toString())).append("' and ");  
+            }
+            builder.delete(builder.length()-5, builder.length());
+            String sql=builder.toString();
+            st.executeUpdate(sql);
+        }
+     return s;
+ }
   public boolean update(String id, String idValue,Vector Fields ,Vector Values) throws SQLException{
     boolean s;
     HashMap usl = new HashMap();
@@ -400,15 +429,35 @@ public class SaveIntoBase extends Connect{
     s=update(usl,data);
     return s;
  } 
-  
+  /**
+   * Модификация строк таблицы mysql по условию
+   * @param usl
+   * @param data
+   * @return
+   * @throws SQLException 
+   */
   public boolean update(HashMap usl, HashMap data) throws SQLException{
       boolean f=false;
-      Connection base=Connect.getConnection("mySql", Server);
-       
-      f=update(usl,data,base);  
-      base.close();
+        try (Connection base = Connect.getConnection("mySql", Server)) {
+            f=update(usl,data,base);
+        }
       return f;
   }
+  /**
+   * Модификация строк БД RQ 
+   * @param usl
+   * @param data
+   * @return
+   * @throws SQLException 
+   */
+  public boolean updateRQ(HashMap usl, HashMap data) throws SQLException{
+      boolean f=false;
+        try (Connection base = Connect.getConnection("MSSql", Server)) {
+            f=update(usl,data,base);
+        }
+      return f;
+  }
+  
   /**
    * Обновляет данные в таблице с учетом типов полей
    * @param usl -  Условия 
@@ -450,35 +499,34 @@ public class SaveIntoBase extends Connect{
             String sqlStr=sql.toString();
           try (PreparedStatement st = base.prepareStatement(sqlStr)) {
               int count=1;
-              for (int i=0;i<te.length;i++) {
-                  if (data.get(te[i])!=null){
-                      st.setString(count, data.get(te[i]).toString());
-                  }
-                  else{
-                      if (FieldTypes.containsKey(te[i])){
-                          String Type=FieldTypes.get(te[i]).toString();
-                          if (Type.contains("CHAR")){
-                              st.setNull(count, java.sql.Types.CHAR);
-                          }
-                          else if(Type.contains("INT") || Type.contains("DOUBLE")){
-                              st.setNull(count, java.sql.Types.INTEGER);
-                          }
-                          else if(Type.contains("FLOAT")){
-                              st.setNull(count, java.sql.Types.FLOAT);
-                          }
-                          else if(Type.contains("DOUBLE")){
-                              st.setNull(count, java.sql.Types.DOUBLE);
-                          }
-                          else if(Type.contains("DECIMAL")){
-                              st.setNull(count, java.sql.Types.DECIMAL);
-                          }
-                          else {
-                              st.setNull(count, java.sql.Types.CHAR);
-                          }
-                      }
-                  }
-                  count++;
-              }
+                for (Object te1 : te) {
+                    if (data.get(te1) != null) {
+                        st.setString(count, data.get(te1).toString());
+                    } else {
+                        if (FieldTypes.containsKey(te1)) {
+                            String Type = FieldTypes.get(te1).toString();
+                            if (Type.contains("CHAR")){
+                                st.setNull(count, java.sql.Types.CHAR);
+                            }
+                            else if(Type.contains("INT") || Type.contains("DOUBLE")){
+                                st.setNull(count, java.sql.Types.INTEGER);
+                            }
+                            else if(Type.contains("FLOAT")){
+                                st.setNull(count, java.sql.Types.FLOAT);
+                            }
+                            else if(Type.contains("DOUBLE")){
+                                st.setNull(count, java.sql.Types.DOUBLE);
+                            }
+                            else if(Type.contains("DECIMAL")){
+                                st.setNull(count, java.sql.Types.DECIMAL);
+                            }
+                            else {
+                                st.setNull(count, java.sql.Types.CHAR);
+                            }
+                        }
+                    }
+                    count++;
+                }
               if(usl!=null){
                   for (Object uslkey1 : uslkey) {
                       if (usl.get(uslkey1) != null) {
@@ -515,35 +563,48 @@ public class SaveIntoBase extends Connect{
         }
       return f;
   }
+  /**
+   * Универсальный Update для баз MS b My
+   * @param usl
+   * @param data
+   * @param base - подключение к БД
+   * @return
+   * @throws SQLException 
+   */
    public boolean update(HashMap usl, HashMap data, Connection base) throws SQLException{
       boolean f=false;
-       Statement st = base.createStatement();
-        String sql = "Update `"+Table+"` Set " ;
-       Set gg=data.keySet();
-        Object[] te=gg.toArray();
-        for (Object te1 : te) {
-            String temp="";
-            if (data.get(te1)!=null){
-               temp= data.get(te1).toString();
+        try (Statement st = base.createStatement()) {
+            StringBuilder sql_b= new StringBuilder();
+            sql_b.append("Update ").append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
+            sql_b.append(" Set ");
+            String sql = null;
+            Set gg=data.keySet();
+            Object[] te=gg.toArray();
+            for (Object te1 : te) {
+                String temp="";
+                if (data.get(te1)!=null){
+                    temp= data.get(te1).toString();
+                }
+                sql_b.append(Utils.Utility.getDBSeparator(DBType)[0]).append(te1.toString()).append(Utils.Utility.getDBSeparator(DBType)[1]);
+                sql_b.append(" = ").append("'").append(temp).append("'").append(",").append(" ");
             }
-            sql=sql+"`"+te1.toString()+"`='"+temp+"', "; 
-        }
-        sql=sql.substring(0,sql.length()-2);
-        if (usl!=null){
-            sql=sql+" where ";
-            Set uslset=usl.keySet();
-            Object[] uslkey=uslset.toArray();
-            for (Object uslkey1 : uslkey) {
-                sql=sql+"`"+uslkey1.toString()+"`='"+usl.get(uslkey1).toString()+"' and ";
+            sql_b.delete(sql_b.length()-2, sql_b.length());
+            if (usl!=null){
+                sql_b.append(" WHERE ");
+                Set uslset=usl.keySet();
+                Object[] uslkey=uslset.toArray();
+                for (Object uslkey1 : uslkey) {
+                    sql_b.append(Utils.Utility.getDBSeparator(DBType)[0]).append(uslkey1.toString()).append(Utils.Utility.getDBSeparator(DBType)[1]);
+                    sql_b.append(" = ").append("'").append(usl.get(uslkey1).toString()).append("'").append(" and ");
+                }
+                sql_b.delete(sql_b.length()-4, sql_b.length());
+                sql =sql_b.toString();
             }
-            sql=sql.substring(0,sql.length()-4);
-              
+            int k=st.executeUpdate(sql);
+            if (k>0){
+                f=true;
+            }
         }
-        int k=st.executeUpdate(sql);
-               if (k>0){
-                   f=true;
-               }
-     st.close();
       return f;
   }
    public void DeleteAll() throws SQLException{

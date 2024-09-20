@@ -196,6 +196,7 @@ public class GetElementsArray extends Connect{
  * @param Begin - Начальная запись 
  * @param Limit - Количиество выбираемых записей
  * @return Вовращает ArrayList с массивом данных таблице в формате HashMap
+ * Для корректтной работы с лимитом строк в MSSQL необходимо указывать поля
  * @throws SQLException 
  */
      public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit) throws SQLException{
@@ -238,6 +239,12 @@ public class GetElementsArray extends Connect{
                              usl.remove("SortWay");
                          }
                      }
+                     else if (DBType.equals("MSSql") & Limit > 0){
+                         if (Fields!=null){
+                             Sort = Fields.get(0).toString();
+                         }
+                         
+                     }  
                    builder=addUslString(builder,usl);  
                  }
  //**************************************************************************************************************************

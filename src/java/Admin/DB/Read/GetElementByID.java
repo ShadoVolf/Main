@@ -15,6 +15,10 @@ import java.util.Iterator;
 import java.util.Set;
 import java.util.Vector;
 import Admin.DB.Connect.Connect;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Класс получения единичных записей из БД
@@ -193,7 +197,30 @@ public class GetElementByID extends Connect{
         }
         
         return ff;
-    }    
+    }  
+/**
+ * 
+ * @param ID
+ * @param IDName
+ * @param Fields
+ * @throws SQLException 
+ * @return возвращает данные с полей выборки в формате HAsnMap
+ */
+public HashMap getRowHash(String ID,String IDName, List Fields) throws SQLException{
+    GetElementsArray tt = new GetElementsArray(DBtype,table, Server);
+    HashMap result = new HashMap();
+    HashMap usl = new HashMap();
+    usl.put(IDName, ID);
+
+            ArrayList temp = tt.GetArray(usl, Fields, 0, 1);
+            if (temp.size()>0){
+                result = (HashMap)temp.get(0);
+            }
+
+    return result;
+}  
+
+
 /**
    * 
    * @param ID - значение выборки

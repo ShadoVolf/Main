@@ -732,6 +732,10 @@
         <servlet-name>getVNA_SPC_List</servlet-name>
         <servlet-class>Measure.VNA.Ajax.getVNA_SPC_List</servlet-class>
     </servlet>
+    <servlet>
+        <servlet-name>Spektr</servlet-name>
+        <servlet-class>servlets.SPEKTR.Spektr</servlet-class>
+    </servlet>
     <servlet-mapping>
         <servlet-name>Dispatcher</servlet-name>
         <url-pattern>/Dispatcher</url-pattern>
@@ -1466,6 +1470,10 @@
     <servlet-mapping>
         <servlet-name>getVNA_SPC_List</servlet-name>
         <url-pattern>/getVNA_SPC_List</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>Spektr</servlet-name>
+        <url-pattern>/Spektr</url-pattern>
     </servlet-mapping>
     <session-config>
         <session-timeout>

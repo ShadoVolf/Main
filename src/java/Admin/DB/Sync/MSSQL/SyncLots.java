@@ -20,6 +20,7 @@ import Admin.DB.Write.SaveIntoBase;
 import Admin.Servers.ServerDate;
 import Admin.Servers.Servers;
 import java.text.DecimalFormat;
+import java.util.Arrays;
 import org.apache.commons.lang.StringUtils;
 import servlets.Options.NPK2ServerConstants;
 import servlets.service.Loging;
@@ -102,7 +103,7 @@ public class SyncLots {
    }
    private void setTables(){
         TableNames= new HashMap();
-        TableNames.put("Извещение", "ИзвещениеЗаказЗапрос1");
+        TableNames.put("Извещение", "ИзвещениеЗаказЗапрос");
         TableNames.put("msk_rk", "мск");
         TableNames.put("DEPARTMENT", "DEPARTMENT");
         TableNames.put("nomeklatura_rk", "Номенклатура");
@@ -305,6 +306,230 @@ public class SyncLots {
   st_control.UpdatePR(usl,CurrentTable,"control");
        return log;
    }
+   /**
+    * Удаляем пустые записи и дубликаты из данных таблицы RQ
+    * @param Data
+    * @return 
+    */
+  private HashMap ClearDataFraimRQ(ArrayList Data, String type){
+     HashMap result = new HashMap();
+ 
+     ArrayList Data_rows = new ArrayList();
+      ArrayList Delete_rows = new ArrayList();
+       for (Object list_1:Data){
+           boolean del = false;
+          HashMap list_HM_1 = (HashMap)list_1;
+          if (list_HM_1.get("КодПартииЗаказаRQ")!=null){
+            if (!list_HM_1.get("КодПартииЗаказаRQ").toString().equals("0") & !list_HM_1.get("КодПартииЗаказаRQ").toString().equals("")){
+              if (list_HM_1.get("НомераИзделий")!=null){ //Проверяем наличие строчки номеров
+                  if(list_HM_1.get("НомераИзделий").toString().isEmpty()){
+                     Delete_rows.add(list_1); 
+                     del = true;
+                  }     
+              }
+              else { 
+                 Delete_rows.add(list_1); 
+                 del = true;
+              }
+             }
+             else {
+                  Delete_rows.add(list_1); 
+                  del = true; 
+                 }
+          }
+          else {
+             Delete_rows.add(list_1); 
+             del = true;  
+          }
+          if (!del){ 
+              int countD=0;
+            for (Object list_2:Data){
+            HashMap list_HM_2 = (HashMap)list_2;
+            if (!list_HM_1.get("Код").toString().equals(list_HM_2.get("Код").toString())){
+                if (list_HM_2.get("КодПартииЗаказаRQ")!=null){
+                    if (list_HM_1.get("КодПартииЗаказаRQ").toString().equals(list_HM_2.get("КодПартииЗаказаRQ").toString())){
+                        if (list_HM_1.get("НомераИзделий")!= null & list_HM_2.get("НомераИзделий")!= null){
+                            String[] item1 = list_HM_1.get("НомераИзделий").toString().split(",");
+                            String[] item2 = list_HM_2.get("НомераИзделий").toString().split(",");
+                            boolean isEqual = Arrays.equals(item1, item2);
+                            if (isEqual){
+                               if(list_HM_2.get("КодПартииИзвещенияRQ")!=null ){
+                                   if (list_HM_2.get("КодПартииИзвещенияRQ").toString().equals("0")){
+                                      if (!testDelArray(Data_rows,list_2,"RQ")){
+                                              Delete_rows.add(list_2); 
+                                             
+                                       }    
+                                      
+                                   }
+                                   else if (list_HM_1.get("КодПартииИзвещенияRQ") != null){
+                                       if (list_HM_1.get("КодПартииИзвещенияRQ").toString().equals("0")){
+                                         Delete_rows.add(list_1);  
+                                         del = true; 
+                                       }  
+                                   }
+                                   else {
+                                       Delete_rows.add(list_1);
+                                       del = true;  
+                                   }
+                               }
+                               else{
+                                  if (!testDelArray(Data_rows,list_2,"RQ")){
+                                              Delete_rows.add(list_2); 
+                                             
+                                       }  
+                                   
+                               }
+                            }
+                            
+                        }
+                    }
+                }    
+            }
+            countD++;
+            }
+           //System.out.println(list_HM_1.get("Код").toString()+"  "+ countD);
+       }
+        if (!del){
+         Data_rows.add(list_1);   
+        } 
+       }
+        HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data_rows, "Код");
+      for (Object row:Delete_rows){
+          HashMap row_h = (HashMap)row;
+          if (MYSQL_Data_Hash.containsKey(row_h.get("Код").toString())){
+              MYSQL_Data_Hash.remove(row_h.get("Код").toString());
+          }
+      }
+      ArrayList Data_Rows_m = new ArrayList<>(MYSQL_Data_Hash.values());
+          result.put("Data", Data_Rows_m);
+          result.put("Delete", Delete_rows);   
+
+      return result;
+  } 
+  /**
+   * Проверяет наличие удаляемой строки 
+   * @param delData
+   * @param newData
+   * @param type
+   * @return 
+   */
+ private boolean testDelArray(ArrayList Data, Object newData, String type){
+     boolean result =  false;
+     String codeID;
+     if (type.equals("MySQL")){
+         codeID = "ID";
+     }
+     else{
+        codeID = "Код"; 
+     }
+     HashMap Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data, codeID);
+     HashMap newdata_hash = (HashMap)newData;
+     if (Data_Hash.containsKey(newdata_hash.get(codeID).toString())){
+         result = true;
+     }
+     
+     return result;
+ }  
+ /**
+  * Удаляем пустые записи и дубликаты из данных таблицы
+  * @param Data
+  * @return 
+  */  
+  private HashMap ClearDataFraim(ArrayList Data){
+      HashMap result = new HashMap();
+   ArrayList Delete_rows = new ArrayList();
+   ArrayList Data_rows = new ArrayList();
+      for (Object list_1:Data){
+          boolean del = false;
+          HashMap list_HM_1 = (HashMap)list_1;
+          if (!list_HM_1.get("LotCode").toString().equals("0") & !list_HM_1.get("LotCode").toString().equals("")){
+              if (list_HM_1.get("Numbers")!=null){ //Проверяем наличие строчки номеров
+                  if(list_HM_1.get("Numbers").toString().isEmpty()){
+                     Delete_rows.add(list_1); 
+                     del = true;
+                  }     
+              }
+              else { 
+                 Delete_rows.add(list_1); 
+                 del = true;
+              }
+          }
+          else {
+              Delete_rows.add(list_1);
+              del = true;
+          }
+          //Проверяем на дубликаты
+         if (!del){ 
+             int countD=0;
+            for (Object list_2:Data){
+                
+            HashMap list_HM_2 = (HashMap)list_2;
+            
+            if (!list_HM_1.get("ID").toString().equals(list_HM_2.get("ID").toString())){
+                if (list_HM_2.get("LotCode")!=null){
+                    if (list_HM_1.get("LotCode").toString().equals(list_HM_2.get("LotCode").toString())){
+                        if (list_HM_1.get("Numbers")!= null & list_HM_2.get("Numbers")!= null){
+                            String[] item1 = list_HM_1.get("Numbers").toString().split(",");
+                            String[] item2 = list_HM_2.get("Numbers").toString().split(",");
+                            boolean isEqual = Arrays.equals(item1, item2);
+                            if (isEqual){
+                               if(list_HM_2.get("Извещение")!=null ){
+                                   if (list_HM_2.get("Извещение").toString().equals("0")){
+                                       if (!testDelArray(Data_rows,list_2,"MySQL")){
+                                              Delete_rows.add(list_2); 
+                                             
+                                       }  
+                                               // del = true;
+                                   }
+                                   else if (list_HM_1.get("Извещение") != null){
+                                       if (list_HM_1.get("Извещение").toString().equals("0")){
+                                         Delete_rows.add(list_1);
+                                         
+                                         del = true;
+                                       }  
+                                   }
+                                   else {
+                                       Delete_rows.add(list_1);
+                                       
+                                       del = true;
+                                   }
+                               }
+                               else{
+                                   if (!testDelArray(Data_rows,list_2,"MySQL")){
+                                              Delete_rows.add(list_2); 
+                                             
+                                       } 
+                                  
+                                  //del = true;
+                               }
+                            }
+                            
+                        }
+                    }
+                }    
+            }
+            countD++;
+            }
+          //System.out.println(list_HM_1.get("ID").toString()+"  "+ countD);
+       }
+        if (!del){
+         Data_rows.add(list_1);   
+        } 
+      }     
+      
+      HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data_rows, "ID");
+      for (Object row:Delete_rows){
+          HashMap row_h = (HashMap)row;
+          if (MYSQL_Data_Hash.containsKey(row_h.get("ID").toString())){
+              MYSQL_Data_Hash.remove(row_h.get("ID").toString());
+          }
+      }
+      ArrayList Data_Rows_m = new ArrayList<>(MYSQL_Data_Hash.values());
+          result.put("Data", Data_Rows_m);
+          result.put("Delete", Delete_rows);     
+   
+   return result;
+  } 
   /**
    * 
    * @param Sql_data - Данные mysql
@@ -314,9 +539,16 @@ public class SyncLots {
    public HashMap JoinData(ArrayList Sql_data,ArrayList RQ_Data){
       HashMap result= new HashMap(); 
       long start=System.currentTimeMillis();
+      
       ArrayList New_SQL_Data= new ArrayList();
-      ArrayList UPDATE_SQL_Data= new ArrayList();
       ArrayList New_RQ_Data = new ArrayList();
+      
+      ArrayList UPDATE_SQL_Data= new ArrayList();
+      ArrayList UPDATE_RQ_Data= new ArrayList();
+      
+      ArrayList Delete_RQ_Data = new ArrayList();
+      ArrayList Delete_SQL_Data = new ArrayList();
+      
       ArrayList Fields= new ArrayList();
       Fields.add("Name");
       Fields.add("Customer");
@@ -325,47 +557,94 @@ public class SyncLots {
       Count.put("MSSQL",RQ_Data.size());
       log_text("Обьединение таблиц..." + ServerDate.getDB_STR());
       
+      
+      
+      log_text("Поиск новых и обновленных строк для сервера mySQL" + ServerDate.getDB_STR());
+      log_text("Проверка дубликатов для сервера mySQL" + ServerDate.getDB_STR());
+      HashMap clearDat = ClearDataFraim(Sql_data);      ArrayList delRows  = (ArrayList)clearDat.get("Delete");
+      log_text("Дублированно "+String.valueOf(delRows.size())+"  строк " + ServerDate.getDB_STR());
+      log_text("Проверка дубликатов для сервера RQ" + ServerDate.getDB_STR());
+      HashMap clearDatRQ = ClearDataFraimRQ(RQ_Data,"RQ");
+      ArrayList delRowsRQ  = (ArrayList)clearDatRQ.get("Delete");
+      log_text("Дублированно "+String.valueOf(delRowsRQ.size())+"  строк " + ServerDate.getDB_STR());
+      Sql_data = (ArrayList)clearDat.get("Data");
+      RQ_Data = (ArrayList)clearDatRQ.get("Data");
+      
+      result.put("Delete_SQL", delRows);
+      result.put("Delete_RQ", delRowsRQ);
+      
       HashMap RQ_Data_Hash=Utils.Utility.ArrayList_To_HashMap(RQ_Data, "Код");
       HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Sql_data, "ID");
       
-      log_text("Поиск новых и обновленных строк для сервера mySQL" + ServerDate.getDB_STR());
        for (Object msql:Sql_data){
            boolean ex=false;
+           boolean ex_up=false;
            HashMap temp=(HashMap)msql;
            if (RQ_Data_Hash.containsKey(temp.get("ID").toString())){
                HashMap tempRQ=(HashMap)RQ_Data_Hash.get(temp.get("ID").toString());
-                if (tempRQ.get("КодПартииИзвещенияRQ")!=null){
+               //Проверяем на наличие кода партии заказа 
+               if (!temp.get("LotCode").toString().equals("0") & !temp.get("LotCode").toString().equals("")){
+                 //Проверяем что код партии извещения в RQ не равен null  
+                if (tempRQ.get("КодПартииИзвещенияRQ")!=null){ 
+                    if (!tempRQ.get("КодПартииИзвещенияRQ").toString().equals("0")){ // Проверяем что значение не равно 0
                       if (temp.get("Извещение")!=null){
                              if (!temp.get("Извещение").toString().equals(tempRQ.get("КодПартииИзвещенияRQ").toString())){
                                  temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
                                          if (tempRQ.get("Включить")!=null){
                                               temp.put("Use", tempRQ.get("Включить").toString());
                                              }
-                                 UPDATE_SQL_Data.add(temp);
+                                         ex_up=true;
+                                 
                                  } 
                        }  else{
                                 temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
                                          if (tempRQ.get("Включить")!=null){
                                               temp.put("Use", tempRQ.get("Включить").toString());
                                              }
-                                 UPDATE_SQL_Data.add(temp);
+                                         ex_up = true;
+                                
                       }
+                      //Проверяем одиноковость содеожимого колонок код заказа и номера
+                      if (!temp.get("LotCode").toString().equals(tempRQ.get("КодПартииЗаказаRQ").toString())){
+                          temp.put("LotCode", tempRQ.get("КодПартииЗаказаRQ").toString());
+                          ex_up = true;
+                          //UPDATE_SQL_Data.add(temp);
+                      }
+                      if (!temp.get("Numbers").toString().isEmpty()){
+                          if (!temp.get("Numbers").toString().equals(tempRQ.get("НомераИзделий").toString())){
+                              temp.put("Numbers", tempRQ.get("НомераИзделий").toString());
+                              ex_up = true;
+                          }
+                      }
+                    }
                    }
+                //******************************************************************************************
+        
                    ex=true;
-                  
+               }
+               else {
+                   Delete_SQL_Data.add(temp);
+                   
+               }
               }
-
+              if (ex_up){
+                UPDATE_SQL_Data.add(temp); 
+              }
            
               if (!ex){
-                  HashMap temp2= new HashMap();
-                  temp2.put("Код", temp.get("ID").toString());
-                  temp2.put("КодПартииЗаказаRQ",temp.get("LotCode").toString());
-                  temp2.put("НомераИзделий", temp.get("Numbers").toString());
-                  temp2.put("Количество", temp.get("Count").toString());
-                  New_RQ_Data.add(temp2);
+                  if (!temp.get("LotCode").toString().equals("0") & !temp.get("LotCode").toString().equals("")){
+                     HashMap temp2= new HashMap();
+                     temp2.put("Код", temp.get("ID").toString());
+                     temp2.put("КодПартииЗаказаRQ",temp.get("LotCode").toString());
+                     temp2.put("НомераИзделий", temp.get("Numbers").toString());
+                     temp2.put("Количество", temp.get("Count").toString());
+                     New_RQ_Data.add(temp2);
+                  }
               }
+      
        }
-  log_text("Новых строк " +New_RQ_Data.size()+"Обновлено строк "+UPDATE_SQL_Data.size()+"   "+ ServerDate.getDB_STR());     
+  log_text("Новых строк " +New_RQ_Data.size()+"Обновлено строк "+UPDATE_SQL_Data.size()+"   "+ ServerDate.getDB_STR());  
+  log_text("Удалено строк " +Delete_SQL_Data.size()); 
   log_text("Поиск новых и обновленных строк для сервера MSSQL" + ServerDate.getDB_STR());       
        for (Object rq:RQ_Data){
            HashMap tempRQ=(HashMap)rq;
@@ -376,14 +655,30 @@ public class SyncLots {
     
            if (!ex1){
                   log_text("Добавлена запись "+tempRQ.get("Код").toString());
+                  boolean ex_rq_new = true;
                   HashMap temp2= new HashMap();
                   temp2.put("ID",tempRQ.get("Код").toString());
-                  temp2.put("LotCode",tempRQ.get("КодПартииЗаказаRQ").toString());
-                  temp2.put("Numbers",tempRQ.get("НомераИзделий").toString());
-                  temp2.put("Count",tempRQ.get("Количество").toString());
+                    if (tempRQ.get("КодПартииЗаказаRQ")!=null){
+                        temp2.put("LotCode",tempRQ.get("КодПартииЗаказаRQ").toString());
+                    }
+                    else {
+                        ex_rq_new = false;
+                    }
+                    if (tempRQ.get("НомераИзделий")!=null & !tempRQ.get("НомераИзделий").toString().isEmpty()){
+                        temp2.put("Numbers",tempRQ.get("НомераИзделий").toString());
+                    }
+                    else {
+                        ex_rq_new = false;
+                    }
+                    if (tempRQ.get("Количество")!=null){
+                        temp2.put("Count",tempRQ.get("Количество").toString());
+                    }
+                    else {
+                       temp2.put("Count","0"); 
+                    }
                   GetElementsArray t = new GetElementsArray("mySql","Извещение");
                   HashMap usl = new HashMap();
-                  
+              if (ex_rq_new ) {   
                   usl.put("Code", tempRQ.get("КодПартииЗаказаRQ").toString());
                  
                try {
@@ -410,12 +705,23 @@ public class SyncLots {
                } catch (SQLException ex) {
                    Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
                }
+              } 
+              else {
+                 log_text("Номера отсутсвуют "+tempRQ.get("Код").toString()); 
+                 //Добавить в список на удаление
+              }
            }
        }
        log_text("Новых строк " +New_SQL_Data.size()+"   "+ ServerDate.getDB_STR());       
        result.put("RQ", New_RQ_Data);
        result.put("SQL", New_SQL_Data);
        result.put("UPDATE_SQL", UPDATE_SQL_Data);
+       if (Delete_SQL_Data.size()>0){
+           ArrayList temp = (ArrayList) result.get("Delete_SQL");
+           temp.addAll(Delete_SQL_Data);
+           result.put("Delete_SQL", temp);
+       }
+       
        
        long stop=System.currentTimeMillis()-start;
         log_text("Обьединение таблиц "+TableNames.get(TableSql).toString()+" "+stop+" мс");
@@ -600,6 +906,49 @@ public class SyncLots {
         } 
        return data; 
     }
+    /**
+     * Удаление строк из таблицы синхронизации для mysql
+     * @param Data
+     * @return 
+     */
+    public boolean DeleteSql(ArrayList Data){
+        boolean result= false;
+        SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
+        for (Object rec:Data){
+            HashMap temp=(HashMap)rec;
+            HashMap usl = new HashMap();
+            usl.put("ID", temp.get("ID").toString());
+            try {
+                t.delete(usl);
+            } catch (SQLException ex) {
+                Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            }
+        }
+        
+        return result; 
+    }
+    /**
+     * Удаляет записи из таблицы RQ
+     * @param Data
+     * @return 
+     */
+    public boolean DeleteRQ(ArrayList Data){
+        boolean result= false;
+        SaveIntoBase t = new SaveIntoBase("MSSql",TableNames.get(TableSql).toString());
+        for (Object rec:Data){
+            HashMap temp=(HashMap)rec;
+            HashMap usl = new HashMap();
+            usl.put("Код", temp.get("Код").toString());
+            try {
+                t.deleteRQ(usl);
+            } catch (SQLException ex) {
+                Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            }
+        }
+        
+        return result; 
+    } 
+    
     public boolean UpdateSql(ArrayList Data){
         boolean result= false;
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
