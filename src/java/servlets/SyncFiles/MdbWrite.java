@@ -5,6 +5,7 @@
 package servlets.SyncFiles;
 
 import Admin.DB.Connect.Connect;
+import Utils.Utility;
 import java.sql.Connection;
 
 import java.sql.ResultSet;
@@ -121,10 +122,86 @@ public class MdbWrite {
             
             while((rs!=null) && (rs.next()))
             {   
+                Double Col6;
+                if (Utility.isValidDouble(rs.getString(6))){
+                    Col6 =rs.getDouble(6);
+                }
+                else {
+                    Col6 = 1E+30;
+                }
+                
+               Double Col7;
+                if (Utility.isValidDouble(rs.getString(7))){
+                    Col7 =rs.getDouble(7);
+                }
+                else {
+                    Col7 = 1E+30;
+                } 
+                
+                Double Col8;
+                if (Utility.isValidDouble(rs.getString(8))){
+                    Col8 =rs.getDouble(8);
+                }
+                else {
+                    Col8 = 1E+30;
+                }
+                
+                Double Col10;
+                if (Utility.isValidDouble(rs.getString(10))){
+                    Col10 =rs.getDouble(10);
+                }
+                else {
+                    Col10 = 1E+30;
+                }
+                
+                Double Col12;
+                if (Utility.isValidDouble(rs.getString(12))){
+                    Col12 =rs.getDouble(12);
+                }
+                else {
+                    Col12 = 1E+30;
+                }
+                  Double Col14;
+                if (Utility.isValidDouble(rs.getString(14))){
+                    Col14 =rs.getDouble(14);
+                }
+                else {
+                    Col14 = 1E+30;
+                }
+                  Double Col16;
+                if (Utility.isValidDouble(rs.getString(16))){
+                    Col16 =rs.getDouble(16);
+                }
+                else {
+                    Col16 = 1E+30;
+                }
+                
+                   Double Col18;
+                if (Utility.isValidDouble(rs.getString(18))){
+                    Col18 =rs.getDouble(18);
+                }
+                else {
+                    Col18 = 1E+30;
+                }
+                
+                   Double Col20;
+                if (Utility.isValidDouble(rs.getString(20))){
+                    Col20 =rs.getDouble(20);
+                }
+                else {
+                    Col20 = 1E+30;
+                }
+                   Double Col22;
+                if (Utility.isValidDouble(rs.getString(22))){
+                    Col22 =rs.getDouble(22);
+                }
+                else {
+                    Col22 = 1E+30;
+                }
                 String sql= "INSERT INTO `crystal data` (nDataID,nSetupFileIndex,strCrystalID,n3ColumnSort,n5ColumnSort,fSetTemperature,fActualTemperature,fFrequencyPPM,strQCStatusFrequency,fCurveFitPPM,strQCStatusCurveFit,fErrorPPM,strQCStatusError,fC0,strQCStatusC0,fC1,strQCStatusC1,fL,strQCStatusL,fRr,strQCStatusRr,dtMeasurementTime,nTableLineNumber,nRepeatCounter,Name,Size,Machine,MD5,M_Type,File_ID) VALUES ('"+
-                        rs.getInt(1)+"','"+rs.getInt(2)+"','"+rs.getString(3)+"','"+rs.getInt(4)+"','"+rs.getInt(5)+"','"+rs.getDouble(6)+"','"+rs.getDouble(7)+"','"+rs.getDouble(8)+"','"+
-                        rs.getString(9)+"','"+rs.getDouble(10)+"','"+rs.getString(11)+"','"+rs.getDouble(12)+"','"+rs.getString(13)+"','"+rs.getDouble(14)+"','"+rs.getString(15)+"','"+rs.getDouble(16)+"','"+
-                        rs.getString(17)+"','"+rs.getDouble(18)+"','"+rs.getString(19)+"','"+rs.getDouble(20)+"','"+rs.getString(21)+"','"+rs.getString(22)+"','"+rs.getInt(23)+"','"+rs.getInt(24)+"','"+
+                        rs.getInt(1)+"','"+rs.getInt(2)+"','"+rs.getString(3)+"','"+rs.getInt(4)+"','"+rs.getInt(5)+"','"+Col6+"','"+Col7+"','"+Col8+"','"+
+                        rs.getString(9)+"','"+Col10+"','"+rs.getString(11)+"','"+Col12+"','"+rs.getString(13)+"','"+Col14+"','"+rs.getString(15)+"','"+Col16+"','"+
+                        rs.getString(17)+"','"+Col18+"','"+rs.getString(19)+"','"+Col20+"','"+rs.getString(21)+"','"+Col22+"','"+rs.getInt(23)+"','"+rs.getInt(24)+"','"+
                         filename.get("Name").toString()+"','"+filename.get("Size").toString()+"','"+machine.get("Name").toString()+"','"+filename.get("MD5").toString()+
                         "','"+machine.get("Type").toString()+"','"+filename.get("ID").toString()+"')";
                 
@@ -232,15 +309,134 @@ public class MdbWrite {
             
             while((rs!=null) && (rs.next()))
             {   
+                   Double Col4;
+                if (Utility.isValidDouble(rs.getString(4))){
+                    Col4 =rs.getDouble(4);
+                }
+                else {
+                    Col4 = 1E+30;
+                }
+                   Double Col5;
+                if (Utility.isValidDouble(rs.getString(5))){
+                    Col5 =rs.getDouble(5);
+                }
+                else {
+                    Col5 = 1E+30;
+                }
+                  Double Col8;
+                if (Utility.isValidDouble(rs.getString(8))){
+                    Col8 =rs.getDouble(8);
+                }
+                else {
+                    Col8 = 1E+30;
+                }
+                 Double Col10;
+                if (Utility.isValidDouble(rs.getString(10))){
+                    Col10 =rs.getDouble(10);
+                }
+                else {
+                    Col10 = 1E+30;
+                }
+                 Double Col12;
+                if (Utility.isValidDouble(rs.getString(12))){
+                    Col12 =rs.getDouble(12);
+                }
+                else {
+                    Col12 = 1E+30;
+                }
+                 Double Col14;
+                if (Utility.isValidDouble(rs.getString(14))){
+                    Col14 =rs.getDouble(14);
+                }
+                else {
+                    Col14 = 1E+30;
+                }
+                 Double Col16;
+                if (Utility.isValidDouble(rs.getString(16))){
+                    Col16 =rs.getDouble(16);
+                }
+                else {
+                    Col16 = 1E+30;
+                }
+                  Double Col18;
+                if (Utility.isValidDouble(rs.getString(18))){
+                    Col18 =rs.getDouble(18);
+                }
+                else {
+                    Col18 = 1E+30;
+                }
+                  Double Col20;
+                if (Utility.isValidDouble(rs.getString(20))){
+                    Col20 =rs.getDouble(20);
+                }
+                else {
+                    Col20 = 1E+30;
+                }
+                  Double Col22;
+                if (Utility.isValidDouble(rs.getString(22))){
+                    Col22 =rs.getDouble(22);
+                }
+                else {
+                    Col22 = 1E+30;
+                }
+                  Double Col24;
+                if (Utility.isValidDouble(rs.getString(24))){
+                    Col24 =rs.getDouble(24);
+                }
+                else {
+                    Col24 = 1E+30;
+                }
+                  Double Col26;
+                if (Utility.isValidDouble(rs.getString(26))){
+                    Col26 =rs.getDouble(26);
+                }
+                else {
+                    Col26 = 1E+30;
+                }
+                  Double Col28;
+                if (Utility.isValidDouble(rs.getString(28))){
+                    Col28 =rs.getDouble(28);
+                }
+                else {
+                    Col28 = 1E+30;
+                }
+                  Double Col30;
+                if (Utility.isValidDouble(rs.getString(30))){
+                    Col30 =rs.getDouble(30);
+                }
+                else {
+                    Col30 = 1E+30;
+                }
+                  Double Col32;
+                if (Utility.isValidDouble(rs.getString(32))){
+                    Col32 =rs.getDouble(32);
+                }
+                else {
+                    Col32 = 1E+30;
+                }
+                 Double Col34;
+                if (Utility.isValidDouble(rs.getString(34))){
+                    Col34 =rs.getDouble(34);
+                }
+                else {
+                    Col34 = 1E+30;
+                }
+                 Double Col36;
+                if (Utility.isValidDouble(rs.getString(36))){
+                    Col36 =rs.getDouble(36);
+                }
+                else {
+                    Col36 = 1E+30;
+                }
                 String sql= "INSERT INTO `setup data` (nDataID,nSetupFileIndex,strCrystalID,fSetTemperature,fActualTemperature,"+
                         "strOverallQCStatus,strQCStatus1,fValue1,strQCStatus2,fValue2,strQCStatus3,fValue3,strQCStatus4,fValue4,strQCStatus5,fValue5,strQCStatus6,fValue6,strQCStatus7,fValue7,strQCStatus8,fValue8,"
                         + "strQCStatus9,fValue9,strQCStatus10,fValue10,strQCStatus11,fValue11,strQCStatus12,fValue12,strQCStatus13,fValue13,strQCStatus14,fValue14,strQCStatus15,fValue15,"
                         + "Name,Size,Machine,MD5,M_Type,File_ID) VALUES ('"+
-                        rs.getInt(1)+"','"+rs.getInt(2)+"','"+rs.getString(3)+"','"+rs.getDouble(4)+"','"+rs.getDouble(5)+"','"+rs.getString(6)+"','"+rs.getString(7)+"','"+rs.getDouble(8)+"','"+
-                        rs.getString(9)+"','"+rs.getDouble(10)+"','"+rs.getString(11)+"','"+rs.getDouble(12)+"','"+rs.getString(13)+"','"+rs.getDouble(14)+"','"+rs.getString(15)+"','"+rs.getDouble(16)+"','"+
-                        rs.getString(17)+"','"+rs.getDouble(18)+"','"+rs.getString(19)+"','"+rs.getDouble(20)+"','"+rs.getString(21)+"','"+rs.getDouble(22)+"','"+rs.getString(23)+"','"+rs.getDouble(24)+"','"+
-                        rs.getString(25)+"','"+rs.getDouble(26)+"','"+rs.getString(27)+"','"+rs.getDouble(28)+"','"+rs.getString(29)+"','"+rs.getDouble(30)+"','"+rs.getString(31)+"','"+rs.getDouble(32)+"','"+
-                        rs.getString(33)+"','"+rs.getDouble(34)+"','"+rs.getString(35)+"','"+rs.getDouble(36)+"','"+
+                        rs.getInt(1)+"','"+rs.getInt(2)+"','"+rs.getString(3)+"','"+Col4+"','"+Col5+"','"+rs.getString(6)+"','"+rs.getString(7)+"','"+Col8+"','"+
+                        rs.getString(9)+"','"+Col10+"','"+rs.getString(11)+"','"+Col12+"','"+rs.getString(13)+"','"+Col14+"','"+rs.getString(15)+"','"+Col16+"','"+
+                        rs.getString(17)+"','"+Col18+"','"+rs.getString(19)+"','"+Col20+"','"+rs.getString(21)+"','"+Col22+"','"+rs.getString(23)+"','"+Col24+"','"+
+                        rs.getString(25)+"','"+Col26+"','"+rs.getString(27)+"','"+Col28+"','"+rs.getString(29)+"','"+Col30+"','"+rs.getString(31)+"','"+Col32+"','"+
+                        rs.getString(33)+"','"+Col34+"','"+rs.getString(35)+"','"+Col36+"','"+
                         filename.get("Name").toString()+"','"+filename.get("Size").toString()+"','"+machine.get("Name").toString()+"','"+filename.get("MD5").toString()+
                         "','"+machine.get("Type").toString()+"','"+filename.get("ID").toString()+"')";
                

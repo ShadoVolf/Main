@@ -736,6 +736,18 @@
         <servlet-name>Spektr</servlet-name>
         <servlet-class>servlets.SPEKTR.Spektr</servlet-class>
     </servlet>
+    <servlet>
+        <servlet-name>GetWriteFilesData</servlet-name>
+        <servlet-class>servlets.SyncFiles.Ajax.GetWriteFilesData</servlet-class>
+    </servlet>
+    <servlet>
+        <servlet-name>Update</servlet-name>
+        <servlet-class>servlets.update.Sevlet.Ajax.Update</servlet-class>
+    </servlet>
+    <servlet>
+        <servlet-name>Programs</servlet-name>
+        <servlet-class>servlets.programs.Servlet.Ajax.Programs</servlet-class>
+    </servlet>
     <servlet-mapping>
         <servlet-name>Dispatcher</servlet-name>
         <url-pattern>/Dispatcher</url-pattern>
@@ -1474,6 +1486,18 @@
     <servlet-mapping>
         <servlet-name>Spektr</servlet-name>
         <url-pattern>/Spektr</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>GetWriteFilesData</servlet-name>
+        <url-pattern>/GetWriteFilesData</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>Update</servlet-name>
+        <url-pattern>/Update</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>Programs</servlet-name>
+        <url-pattern>/Programs</url-pattern>
     </servlet-mapping>
     <session-config>
         <session-timeout>

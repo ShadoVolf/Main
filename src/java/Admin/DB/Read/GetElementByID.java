@@ -77,7 +77,39 @@ public class GetElementByID extends Connect{
         base.close();
         return value;
     }
-  
+    /**
+     * Возвращает значение параметра Field из БД
+     * @param usl - условия
+     * @param Field - поле
+     * @return строка
+     * @throws SQLException 
+     */
+    public String getValue(HashMap usl, String Field) throws SQLException{
+        String result;
+        result = getValue(usl, Field, Server);
+        return result;
+    }
+    /**
+     * Возвращает значение параметра Field из БД
+     * @param usl - условия
+     * @param Field - поле
+     * @param server - сервер БД
+     * @return строка
+     * @throws SQLException 
+     */
+   public String getValue(HashMap usl, String Field, HashMap server) throws SQLException{
+        String result ="";
+        GetElementsArray read = new GetElementsArray(DBtype, table, server);
+        ArrayList Fields = new ArrayList();
+        Fields.add(Field);
+        ArrayList temp = read.GetArray(usl,Fields, 0, 0);
+        if (temp.size() > 0){
+            HashMap t_hash =  (HashMap)temp.get(0);
+            result= t_hash.get(Field).toString();
+        }
+        
+        return result;
+    }
      public String get(HashMap usl, String Field) throws SQLException{
         String value=null;
         Connection base=getConnection(DBtype,Server);
@@ -272,9 +304,19 @@ public HashMap getRowHash(String ID,String IDName, Vector Fields) throws SQLExce
    }  
 public Vector getData(HashMap usl,HashMap Fields){
     Vector result = new Vector();
+    result=  new Vector(getDataList(usl,Fields));
+    return result;
+}
+/**
+ * Получает данные из my sql с полем BLOB
+ * @param usl
+ * @param Fields
+ * @return 
+ */
+public List getDataList(HashMap usl,HashMap Fields){
+    List result = new ArrayList();
         try {
-            Connection base=Connect.getConnection(DBtype, Server);
-            Statement st = base.createStatement();
+        try (Connection base = Connect.getConnection(DBtype, Server); Statement st = base.createStatement()) {
             StringBuilder builder = new StringBuilder();
             builder.append("Select `");
             Set FieldSet=Fields.keySet();
@@ -285,40 +327,36 @@ public Vector getData(HashMap usl,HashMap Fields){
             builder.delete(builder.length()-2, builder.length());
             builder.append(" from `").append(table).append("`");
             if (usl!=null){
-                 if (usl.size()>0){
-                     builder.append(" where `");
-                     Set UslSet=usl.keySet();
-                     Object[] UslKey=UslSet.toArray();
-                     for (Object uslkey:UslKey){
-                         builder.append(uslkey).append("`='").append(usl.get(uslkey).toString()).append("' and `");
-                     }
-                     builder.delete(builder.length()-6, builder.length());
-                     
-                     
-                 }
+                if (usl.size()>0){
+                    builder.append(" where `");
+                    Set UslSet=usl.keySet();
+                    Object[] UslKey=UslSet.toArray();
+                    for (Object uslkey:UslKey){
+                        builder.append(uslkey).append("`='").append(usl.get(uslkey).toString()).append("' and `");
+                    }
+                    builder.delete(builder.length()-6, builder.length());
+                    
+                    
+                }
             }
-           String sql =builder.toString();
-           ResultSet r =st.executeQuery(sql);
-           HashMap Data = new HashMap();
-           while (r.next()){
-               for (Object Field:FieldKey){
-                   if (Fields.get(Field).toString().equals("Blob")){
-                      // Blob tt;
-                       //tt=r.getBlob(Field.toString());
-                        //byte[] temp=tt.getBytes(1, (int) tt.length());
+            String sql =builder.toString();
+            ResultSet r =st.executeQuery(sql);
+            HashMap Data = new HashMap();
+            while (r.next()){
+                for (Object Field:FieldKey){
+                    if (Fields.get(Field).toString().equals("Blob")){
                         byte[] temp=r.getBytes(Field.toString());
                         Data.put(Field, temp);
-                   }
-                   else {
-                       Data.put(Field, r.getString(Field.toString()));
-                   }
-                
+                    }
+                    else {
+                        Data.put(Field, r.getString(Field.toString()));
+                    }
+                    
+                }
+                result.add(Data);
             }
-             result.addElement(Data);
-           }
-           r.close();
-           st.close();
-           base.close();
+            r.close();
+        }
            
         } catch (SQLException ex) {
             

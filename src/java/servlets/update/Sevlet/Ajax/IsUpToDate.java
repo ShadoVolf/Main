@@ -45,7 +45,7 @@ public class IsUpToDate extends HttpServlet {
                         Vector t = new Vector();
                         
                         if (echo.size()>0){
-                        Program_Update test = new Program_Update();
+                        Program_Update test = new Program_Update("","");
                         HashMap data1 = (HashMap) echo.get(0);
                         if (data1.get("Value").toString().equals("test")){
                             HashMap outhash = new HashMap();

@@ -9,6 +9,7 @@ import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -142,5 +143,47 @@ public class Utility {
         }
         
         return result;
+    }
+    
+     /**
+   * Удаляет заданные ключи из HashMap
+     * @param data Входные данные
+   * @param Keys  список ключей на удаление
+     * @return  - выходной массив
+   */
+  public static HashMap removeHashkeys(HashMap data, String[] Keys){
+      HashMap result = new HashMap();
+      for (String key:Keys){
+          if (data.containsKey(key)){
+              data.remove(key);
+          }
+      }
+      result.putAll(data);
+      
+     return result; 
+  }
+  /**
+   * Создает новый HashMap с полями только указанными в списке Kyes
+   * @param data -  Исходные данные
+   * @param Keys - Список разрешенных ключей
+   * @return 
+   */
+  public static LinkedHashMap removeHashKeysWhiteList(HashMap data, List Keys){
+      LinkedHashMap result = new LinkedHashMap();
+     for (Object key : Keys) {
+         if (data.containsKey(key)) {
+             result.put(key, data.get(key));
+         }
+     }
+    return result;
+  }
+  // Метод проверки возможности преобразования строки в double
+    public static boolean isValidDouble(String str) {
+        try {
+            Double.parseDouble(str);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }

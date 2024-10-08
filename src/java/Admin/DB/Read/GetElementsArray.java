@@ -200,8 +200,27 @@ public class GetElementsArray extends Connect{
  * @throws SQLException 
  */
      public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit) throws SQLException{
+         ArrayList result;
+             try (Connection base = Connect.getConnection(DBType, Server)) {
+               result = GetArray(usl, Fields, Begin, Limit, base);
+             }
+        
+         return result;
+     }
+     /**
+ * 
+ * @param usl - Условие выбора Sort поле сортировки/SortWay направление сортировки ASC/DESC
+ * @param Fields - Поля выбора (Допустимо null)
+ * @param Begin - Начальная запись 
+ * @param Limit - Количиество выбираемых записей
+ * @param base - Соединение с БД
+ * @return Вовращает ArrayList с массивом данных таблице в формате HashMap
+ * Для корректтной работы с лимитом строк в MSSQL необходимо указывать поля
+ * @throws SQLException 
+ */
+     public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit, Connection base) throws SQLException{
          ArrayList result= new ArrayList();
-             try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+             try (Statement st = base.createStatement()) {
                  StringBuilder builder = new StringBuilder();
                  String Sort=null;
                  String SortWay=null;

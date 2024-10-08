@@ -32,14 +32,17 @@
     </editor-bookmarks>
     <open-files xmlns="http://www.netbeans.org/ns/projectui-open-files/2">
         <group>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/service/DB/Servlet/SyncMSKRQ.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/MSSQL/SyncLots.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_SYNC_SERVER.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/MSSQL/SyncLotTimer.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/Files.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/programs.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/DBFWrite.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/RegProgramID.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/getProgramID.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/MSK/RQ/MSK.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_Sync.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/Ajax/WriteFile.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/BDService.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Write/SaveIntoBase.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/MSSQL/LotsRKSyncRun.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/CSVWrite.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/WriteDataFiles.java</file>
         </group>
     </open-files>
 </project-private>

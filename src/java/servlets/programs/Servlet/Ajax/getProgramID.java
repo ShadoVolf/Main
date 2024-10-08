@@ -17,6 +17,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import servlets.programs.programs;
 
+
 /**
  *
  * @author dima
@@ -38,7 +39,7 @@ public class getProgramID extends HttpServlet {
 			response.setContentType("application/x-java-serialized-object");	
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
-			HashMap echo = (HashMap) inputFromApplet.readObject();  
+			HashMap echo = (HashMap) inputFromApplet.readObject(); 
                         programs pr = new programs();
                         String  t =pr.getProgramID(echo);  
                         OutputStream outstr = response.getOutputStream();
