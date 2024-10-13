@@ -121,8 +121,9 @@ public class Data {
             }
    
         }
-     
         String row2=null;
+    if (Options.get("freq").toString().equals("1")){ 
+        
         if (garmonica>1){
             row2=frq.getFreq("М")+"М";   
         }
@@ -175,19 +176,25 @@ public class Data {
                   }
           
                 }
+    }
        //Проверяем порядковый номер строки для типа резонатора и добавляем строки в List
        if (row1!=null){
            int countN=getTextN(MSK.get("Nomenklatura").toString());
-           if (countN==1){
-              result.add(row1); 
-              result.add(row2);
-           }
-           else {
-               result.add(row2); 
-               result.add(row1);
-           }
+          if (row2!=null){ 
+            if (countN==1){
+                  result.add(row1); 
+                 result.add(row2);
+             }
+             else {
+                  result.add(row2); 
+                 result.add(row1);
+             }
+          }else {
+              result.add(""); 
+              result.add(row1);
+          }
        }
-       else {
+       else  {
           result.add(""); 
           result.add(row2); 
        }
@@ -228,7 +235,7 @@ public class Data {
        
         try {
             ArrayList temp=t.GetArray(null, null, 0, 0);
-            result=Utils.Table.getValueConString(Nom,"Nomenklatura", "Text", temp);
+            result=Utils.Table.getValueConString(Nom,"Text","Nomenklatura", temp);
             
         } catch (SQLException ex) {
             Logger.getLogger(Data.class.getName()).log(Level.SEVERE, null, ex);

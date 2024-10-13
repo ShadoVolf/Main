@@ -31,7 +31,7 @@ public class CSVWrite extends WriteDataFiles{
     @Override
     public boolean Copy() {
         boolean result = false;
-            result = Change_Ext("CSV");
+            Change_Ext("CSV");
             result = CopyCSV("final_plating");
          if (!result){ //Если запись не выполнена стираем все записанные данные
             SaveIntoBase ff= new SaveIntoBase("mySql","final_plating");

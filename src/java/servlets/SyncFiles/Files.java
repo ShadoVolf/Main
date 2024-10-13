@@ -409,12 +409,23 @@ public class Files {
  public void DeleteFromDisk (String FileName, String Path){
     deleteFileMask(FileName,Path);
  }
- 
+ /**
+  * записывает файлы в БД
+  * @param data - Данные
+  * @return 
+  */
  public HashMap WriteToDBSyncFiles(HashMap data){
      boolean f=false;
      HashMap result = new HashMap();
      String FileName=data.get("FileName").toString();
+     String ReportFileName=null;
      byte [] File=(byte[])data.get("File");
+     byte [] Report_File=null;
+     if (data.containsKey("ReportFile")){
+         Report_File = (byte[])data.get("ReportFile");
+         String mask=getMask(FileName);
+         ReportFileName = mask+".RPT";
+     }
      String Path = NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_DIRECTORY").toString();
      programs pr = new programs();
      HashMap options = pr.LoadProgramOptions(data.get("ID").toString());
@@ -428,7 +439,11 @@ public class Files {
      }
         try {
             
-              String ServerName=WriteToDisk(FileName,Path,File);          
+              String ServerName=WriteToDisk(FileName,Path,File); 
+              String ReportServerName=null; 
+              if (data.containsKey("ReportFile")){ //Если есть в отправке файл RPT записываем его на диск
+                  ReportServerName = WriteToDisk(ReportFileName,Path,Report_File); 
+              }
                HashMap sav = new HashMap();
               
                String Type=pr.getMachineType(data.get("ID").toString());
@@ -587,6 +602,11 @@ public class Files {
                     f= g3.Copy();
                     result.putAll(g3.getFileInf()); 
                     break;
+                  case ("KH2200"):
+                    g3= new KH2200_Data_Write(FileName, ID);
+                    f= g3.Copy();
+                    result.putAll(g3.getFileInf()); 
+                    break;   
                 default:
                     f = false;
                     ErrorSend("Нераспознан тип измерительной установки " +FileName.get("Name").toString()+" ID программы "+ID);

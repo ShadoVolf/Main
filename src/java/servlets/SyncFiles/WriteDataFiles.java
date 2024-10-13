@@ -75,10 +75,10 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
     private  void dbWrite(){
           String tableName="";
           
-          if (machine.get("Type_Name").toString().equals("Saunders") || machine.get("Type").toString().equals("Transat") || machine.get("Type").toString().equals("KH7700")){
+          if (machine.get("Type_Name").toString().equals("Saunders") || machine.get("Type_Name").toString().equals("Transat") || machine.get("Type_Name").toString().equals("KH7700")){
              tableName = "saunders";
           }
-          else if (machine.get("Type_Name").toString().equals("ALPHA-N3")){
+          else if (machine.get("Type_Name").toString().equals("ALPHA-N3") || machine.get("Type_Name").toString().equals("W5250") || machine.get("Type_Name").toString().equals("KH2200")){
             tableName = "final_plating_files";  
           }
         try {
@@ -157,6 +157,43 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                measure_list = my_read.GetArray(usl, null, 0, 0);
                HashMap temp = (HashMap)measure_list.get(0);
                Measure_Type =  temp.get("ID").toString();
+               result.put("Measure_Type", Measure_Type);//Добавляем тип замера
+           } catch (SQLException ex) {
+               Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
+           }
+             
+        
+       }
+       
+       return result;
+   }
+   private HashMap GetMeasureTypeKH2200(){
+       HashMap result = new HashMap();
+       String FileName = FileMask.getPointIndex(Name);//Получаем имя файла без расширения
+       ArrayList temp_array = Utils.SplitString.StrToArray(FileName, "-");
+       if (temp_array.size()>=2){
+           result.put("MSK", temp_array.get(0).toString()+"-"+temp_array.get(1).toString()); //Добавляем номер МСК
+           String Measure_Type="";
+           //Определяем тип замера
+           GetElementsArray my_read = new GetElementsArray("mySql","final_plating_measure_type");
+           ArrayList measure_list;
+           try {
+               String MeasureID;
+               if (temp_array.size()<=4){ //Если идентификатор отсутсвует в файле
+                 MeasureID = "AFTER";   
+               }
+               else {
+                  MeasureID = temp_array.get(temp_array.size()-1).toString();
+               }
+               measure_list = my_read.GetArray(null, null, 0, 0); //Получаем весь список идентификаторов
+               Iterator it = measure_list.iterator();
+               while (it.hasNext()){
+                   HashMap temp = (HashMap)it.next();
+                   if (temp.get("File_ID_EN").toString().contains(MeasureID)){
+                     Measure_Type = temp.get("ID").toString();
+                     break;
+                   }
+               }
                result.put("Measure_Type", Measure_Type);//Добавляем тип замера
            } catch (SQLException ex) {
                Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
@@ -263,6 +300,13 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                 for (Object key: TableHeaders.keySet()){
                     HashMap Field = (HashMap)TableHeaders.get(key);
                     if (Field.get("Name").toString().equals(temp.get("MeasurementType").toString()) & Field.get("Name_Units").toString().equals(temp.get("Unit").toString())){
+                        if (temp.get("Unit").toString().equals("KHz")){ //Если частота в кГц то преобразуем в Гц
+                            if (Utility.isValidDouble(temp.get("Value").toString())){
+                                double Temp_value = Double.parseDouble(temp.get("Value").toString());
+                                Temp_value = Temp_value*1000;
+                                temp.put("Value", String.valueOf(Temp_value));
+                            }
+                        }
                         crystal.put(Field.get("Out_Fields").toString(),temp.get("Value").toString());
                         break;
                     }
@@ -320,6 +364,84 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
             data.remove(0); // Удаляем строку с заголовками
             SaveIntoBase my_save = new SaveIntoBase("mySql",TableName); //Сохраняем данные в БД
             HashMap MeasureType =GetMeasureType(); //Получаем МСК и тип замера
+            String Measure_ID = getMeasurePlatingID(MeasureType); //Получаем ID замера
+            for (Object key: data)
+            {
+              HashMap ins_data =(HashMap)key;
+              addFilesData(ins_data); //Добавляем данные файла измерений
+              ins_data.putAll(MeasureType);//Добавляем МСК и тип измерения
+              ins_data.put("Measure_ID", Measure_ID);//добавляем ID замера
+              my_save.insert(ins_data);
+            }
+           dbWrite();// Запись информации в таблицу final plating files 
+           FilesUpdate();// Обновляем таблицу Files
+          if (data.size()>0){
+             result=true; 
+          }
+
+        } catch (IOException e) {
+            Error("Ошибка открытия файла на сервере" + Name +"Установка "+machine.get("Serial").toString());
+        } catch (SQLException ex) {
+            Error("Ошибка записи в БД файла CSV " + Name+"Установка "+machine.get("Serial").toString());
+        }
+    return result;
+  } 
+  
+  protected boolean CopyCSV_KH2200(String TableName){
+    boolean result=false;
+    HashMap TableHeaders=getTableHeaders("Default"); //Получаем заголовки таблицы
+    try (BufferedReader br = new BufferedReader(new FileReader(path+"\\"+FileMask.getPointIndex(Name)+".CSV"))) {
+            BufferedReader brRPT = new BufferedReader(new FileReader(path+"\\"+FileMask.getPointIndex(Name)+".RPT")); //Читаем файл настроек
+            
+            String Nominal = null;
+            String Spc = null;
+            String line;
+            while ((line = brRPT.readLine()) != null) { //Определяем спецификацию и номинал
+                String[] values = line.split(",");
+                if (values[0].equals("Setup reference F")){
+                    Nominal = values[1];
+                }
+                if (values[0].equals("Setup project name"))
+                {
+                 Spc = values[1];  
+                }
+            }
+            List data = new ArrayList<>();
+            
+            // Проход по каждой строке файла
+            while ((line = br.readLine()) != null) {
+                // Разделение строки по пробелам
+                String[] values = line.split(",");
+                HashMap row = new HashMap();
+                for (int i=0; i<values.length;i++) //Преобразуем строки в HashMap c Заголовками таблицы
+                {
+                    if (TableHeaders.containsKey(String.valueOf(i)))
+                    {
+                        HashMap temp =(HashMap)TableHeaders.get(String.valueOf(i));
+                        row.put(temp.get("Out_Fields").toString(), values[i]);
+                    }
+                }
+                String Nom;
+                if (!Utility.isValidDouble(Nominal)){
+                    Nom = String.valueOf(0);
+                }
+                else {
+                    double tt = Double.parseDouble(Nominal);
+                    tt= tt*1E+6;
+                    Nom = String.valueOf(tt);
+                }
+                row.put("Nominal", Nom);
+                row.put("Spc", Spc);
+                if (row.get("Fr")!=null){
+                    if (!row.get("Fr").toString().equals("")){
+                        data.add(row);
+                    } 
+                } 
+            }
+            data.remove(0); // Удаляем строку с заголовками
+            
+            SaveIntoBase my_save = new SaveIntoBase("mySql",TableName); //Сохраняем данные в БД
+            HashMap MeasureType =GetMeasureTypeKH2200(); //Получаем МСК и тип замера
             String Measure_ID = getMeasurePlatingID(MeasureType); //Получаем ID замера
             for (Object key: data)
             {
