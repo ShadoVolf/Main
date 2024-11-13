@@ -196,6 +196,52 @@ public class programs {
         }
         return ID;
     }
+    
+    /**
+     * Производит регистрацию новой программы в случае появления новой системы или смены IP адреса для программы пользователя
+     * @param data
+     * @return 
+     */
+    public  String regUserProgram(HashMap data){
+        String ID="";
+        try {
+            String IP=data.get("IP").toString();
+            String PR_Type=data.get("Type").toString();
+            
+            String mes1="Начало регистрации программы IP"+IP+"Программа "+PR_Type;
+            Error(mes1);
+            GetElementByID t1= new GetElementByID("mySql","programs_type");
+            String PR_Typ_Str=t1.get(PR_Type,"ID", "Name");
+            SaveIntoBase s = new SaveIntoBase("mySql","Program_Options_ID");
+            HashMap sav= new HashMap();
+            sav.put("Type", PR_Typ_Str);
+            sav.put("IP", IP);
+            sav.put("Serial", "User");
+            boolean good=s.insert(sav);
+            if (!good){
+                String mes="Не удалось зарегистрировать программу №"+" IP "+IP+"Программа "+PR_Type;
+                Error(mes);
+            }
+            else {
+                HashMap d= new HashMap();
+                d.put("IP", IP);
+                d.put("Type",PR_Type);
+                d.put("Serial","User");
+                ID=getProgramID(d);
+                HashMap create = new HashMap();
+                create.put("PRType", PR_Typ_Str);
+                create.put("ID", ID);
+                setStatus(ID,PR_Typ_Str,IP);
+                String mes2="Завершена регистрации программы IP"+IP+"Программа "+PR_Type+"ID программы "+ID;
+                Error(mes2);
+            }
+            
+            
+        } catch (SQLException ex) {
+            Logger.getLogger(programs.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        return ID;
+    }
     /**
      * Устанавливает значение IP адреса на установке в таблице machines
      * @param Machine_ID
@@ -354,8 +400,15 @@ public class programs {
  public  boolean setStatus(String ID,String Type,String IP){
      boolean f=false;
      HashMap data = new HashMap();
-     data.put("Type", Type);
-     data.put("Status","ONLINE");
+     
+     if (Type.equals("User"))
+     {
+        data.put("Type", "0"); 
+        data.put("Status","OPEN");
+     }else {
+        data.put("Type", Type);
+        data.put("Status","ONLINE");
+     }  
      data.put("Program_ID", ID);
      data.put("Date", ServerDate.get());
      data.put("IP", IP);
@@ -391,12 +444,37 @@ public class programs {
      }
      return f;
  }
+ /**
+  * Обновляет статус программы в БД
+  * @param ID
+  * @return 
+  */
  public boolean setStatus(String ID){
-     String Type=getMachineType(ID);
-     GetElementByID t = new GetElementByID("mySql","Program_Options_ID");
-     String IP;
+     String Type = null;
+     String Serial;
+     GetElementsArray read = new GetElementsArray("mySql","Program_Options_ID");
+     String IP = null;
         try {
-            IP = t.get(ID, "IP", "ID");
+            HashMap usl  = new HashMap();
+            usl.put("ID", ID);
+            ArrayList temp = read.GetArray(usl, null, 0, 0);
+            HashMap temp_hash = (HashMap)temp.get(0);
+            if (!temp_hash.isEmpty())
+            {
+                IP = temp_hash.get("IP").toString();
+                Serial = temp_hash.get("Serail").toString();
+                if (temp_hash.get("Type")!=null)
+                {
+                    Type = temp_hash.get("Type").toString();   
+                    
+                }else {
+                    Type = Serial;
+                }
+             if (Serial.equals("User"))
+             {
+                 Type = Serial;
+             }
+            }
             return setStatus(ID,Type,IP);
         } catch (SQLException ex) {
             String mes="Ошибка обновления статуса программы ID"+ID+"Программа "+Type+" вызвано programs/setStatus";

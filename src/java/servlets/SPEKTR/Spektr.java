@@ -5,7 +5,11 @@
  */
 package servlets.SPEKTR;
 
+import static MSK.RQ.MSK.getCode;
+import static MSK.RQ.MSK.isClose;
 import RQ.SPEKTR.Bloks;
+import static Spektr.spektr_data.add_to_log;
+import static Spektr.spektr_data.cancel_close_MSK;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
@@ -16,6 +20,11 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import static Spektr.spektr_data.close_MSK;
+import static Spektr.spektr_data.getBloks;
+import java.sql.SQLException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  *Сервлет для списания блоков и мск спектра
@@ -58,11 +67,13 @@ public class Spektr extends HttpServlet {
                                     case "TestMSKRQ": //Проверка статуса МСК и если блоков нет ее списание
                                         MskList = (HashMap)echo.get("List");
                                         HashMap temp_1 = MSK.RQ.MSK.test_MSK_RQ(MskList);
+                                        close_MSK(MskList, echo.get("User").toString());
                                         out.put("result", temp_1);
                                         break;
                                     case "CloseCancel": //Отмена списания мск в базе RQ
                                         MskList = (HashMap)echo.get("List");
                                         HashMap temp_2 = MSK.RQ.MSK.cancel_close_MSK_RQ(MskList);
+                                        cancel_close_MSK(MskList, echo.get("User").toString());
                                         out.put("result", temp_2);
                                         break;
                                     case "WriteBlocksCancel": //Отмена списания блоков спектра
@@ -71,10 +82,32 @@ public class Spektr extends HttpServlet {
                                         bl = new Bloks(ID);
                                         bl.Delete_All(MskList);
                                         out.put("result", true);
-                                        break;    
-                                    default:    
+                                        break;   
+                                    case "isClose": //Проверка списана ли МСК в архиа
+                                        MskList = (HashMap)echo.get("List");
+                                        String gg;
+                                        if (isClose(MskList.get("MSK").toString())){
+                                            gg = "True";
+                                        } else {
+                                            gg = "False";
+                                        } 
+                                        out.put("Close", gg);
+                                        break;
+                                    case "Log": //Добавляет сообщение в лог
+                                        String mes = echo.get("Message").toString();
+                                        String User = echo.get("User").toString();
+                                        add_to_log(mes, User);
+                                        break;
+                                    default:  
+                                    case "Blocks": //Выдает список блоков по номиналам
+                                        out = getBloks();
                                         
-                                      break;  
+                                      break;
+                                    case "GETNominalCode": //Выдает код номинала по номеру мск для 0 частот
+                                        String msk = echo.get("MSK").toString();
+                                        out.put("result", getCode(msk));
+                                     
+                                        break;
                                 }
                                 
                             }
@@ -88,7 +121,9 @@ public class Spektr extends HttpServlet {
                        
 		} catch (IOException | ClassNotFoundException e) {
 			
-		}
+		} catch (SQLException ex) {
+            Logger.getLogger(Spektr.class.getName()).log(Level.SEVERE, null, ex);
+        }
          finally {            
             
         }

@@ -64,7 +64,41 @@ public class MSK {
       }
       
       return result;
-  }  
+  } 
+  
+  /**
+   * Возвращает код номинала для заданной мск
+   * @param Msk
+   * @return 
+   */
+ public static String getCode(String Msk){
+     String result="";
+     GetElementsArray t = new GetElementsArray("mySql","msk_rk");
+     ArrayList Fields = new ArrayList();
+     Fields.add("note");
+     HashMap usl = new HashMap();
+     usl.put("мскРеал", Msk);
+     ArrayList temp= new ArrayList();
+        try {
+            temp = t.GetArray(usl, Fields, 0, 0);
+        } catch (SQLException ex) {
+            Logger.getLogger(MSK.class.getName()).log(Level.SEVERE, null, ex);
+        }
+     if (temp.size() > 0){
+         HashMap temp_H = (HashMap)temp.get(0);
+         if (temp_H.get("note")!=null){
+            result = temp_H.get("note").toString();
+            result = result.replace(".", ",");
+            if (!result.contains("(")){
+                result = "("+result+")";
+            }
+         }else {
+             result = "(*,*)";
+         }
+     }
+     
+     return result;
+ } 
     /**
      * Получает остаток резонаторов в накопителе МСК
      * @param msk - код мск
@@ -241,6 +275,10 @@ public class MSK {
         } catch (SQLException ex) {
             Logger.getLogger(MSK.class.getName()).log(Level.SEVERE, null, ex);
         }
+        
+      
+      
+      
      return result;
  }
  /**
@@ -256,6 +294,49 @@ public class MSK {
             HashMap msk=(HashMap)msk_en.getValue();
             result.put(msk.get("MSK").toString(), test_MSK_RQ(msk.get("MSK").toString()));
            }
+     return result;
+ }
+ /**
+  * Проверяет списана ли в архив данная мск
+  * @param MSK
+  * @return True если да и False сли нет.
+  */
+ public static boolean isClose(String MSK){
+     boolean result = false;
+     GetElementsArray rq_read = new GetElementsArray("MSSql","МСК"); //Проверяем текущее состояние МСК
+                    HashMap usl_rq = new HashMap();
+                    usl_rq.put("мскРеал", MSK);
+                    usl_rq.put("Sort", "мск");
+                    ArrayList tem_rq = new ArrayList();
+        try {
+            tem_rq = rq_read.GetArray(usl_rq, null, 0, 1);
+        } catch (SQLException ex) {
+            Logger.getLogger(MSK.class.getName()).log(Level.SEVERE, null, ex);
+        }
+                    if (tem_rq.size() > 0){
+                        HashMap temp1 = (HashMap)tem_rq.get(0);
+                       if (temp1.get("закрыта").toString().equals("1")){ //Если МСК списано повторное списание не делаем
+                           result = true;
+                       } 
+                    }
+                    GetElementsArray rq_read_w = new GetElementsArray("MSSql","Операции");
+                    
+                    HashMap usl_rq_read_w = new HashMap();
+                    usl_rq_read_w.put("код операции", String.valueOf(104));
+                    int MskCode = getMskCode(MSK); //Получаем код МСК
+                    usl_rq_read_w.put("мск", String.valueOf(MskCode));
+                    ArrayList test_op = new ArrayList();
+        try {
+            test_op = rq_read_w.GetArray(usl_rq_read_w, null, 0, 0);
+        } catch (SQLException ex) {
+            Logger.getLogger(MSK.class.getName()).log(Level.SEVERE, null, ex);
+        }
+                    
+        if (result & !test_op.isEmpty())
+        {
+             result = true;   
+        }
+     
      return result;
  }
   /**
@@ -274,19 +355,9 @@ public class MSK {
                 HashMap msk_spk = (HashMap)temp.get(0);
                 int count = Integer.parseInt(msk_spk.get("Count").toString());
                 if (count == 0){
-                    result = true;
-                    GetElementsArray rq_read = new GetElementsArray("MSSql","МСК"); //Проверяем текущее состояние МСК
-                    HashMap usl_rq = new HashMap();
-                    usl_rq.put("мскРеал", msk);
-                    ArrayList tem_rq = rq_read.GetArray(usl, null, 0, 1);
-                    if (tem_rq.size() > 0){
-                        HashMap temp1 = (HashMap)tem_rq.get(0);
-                       if (temp1.get("закрыта").toString().equals("1")){ //Если МСК списано повторное списание не делаем
-                           result = false;
-                       } 
-                    }
-                    if (result){
-                        int MskCode = getMskCode(msk); //Получаем код МСК
+                    int MskCode = getMskCode(msk); //Получаем код МСК 
+                    if (!isClose(msk))
+                    {
                         int All = getMskCount_100(String.valueOf(MskCode)); // Получаем количество поступивших изделий
                         int add = getWritesBloks_Count(String.valueOf(MskCode));//Получаем количество списанных блоков
                         SaveIntoBase rq_write = new SaveIntoBase("MSSql","Операции");
@@ -328,6 +399,7 @@ public class MSK {
      usl.put("мск", String.valueOf(mskCode));
      usl.put("код операции", String.valueOf(Op_Code));
      usl.put("источник", String.valueOf(OP_Source_Code));
+     usl.put("Sort", "мск");
      
      HashMap data = new HashMap();
       data.put("источник", String.valueOf(OP_Source_Code));//Формируем данные

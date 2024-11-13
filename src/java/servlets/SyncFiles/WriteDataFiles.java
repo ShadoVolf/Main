@@ -178,13 +178,23 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
            GetElementsArray my_read = new GetElementsArray("mySql","final_plating_measure_type");
            ArrayList measure_list;
            try {
-               String MeasureID;
-               if (temp_array.size()<=4){ //Если идентификатор отсутсвует в файле
+               String MeasureID = "AFTER";
+               if (temp_array.contains("PRE")){
+                   MeasureID="PRE";
+               }
+               else {
+                  MeasureID = "AFTER" ;
+               }
+               /*if (temp_array.size()<=4){ //Если идентификатор отсутсвует в файле
                  MeasureID = "AFTER";   
                }
                else {
                   MeasureID = temp_array.get(temp_array.size()-1).toString();
                }
+               if (MeasureID.equals("")){
+                   MeasureID = "AFTER";
+               }
+               */
                measure_list = my_read.GetArray(null, null, 0, 0); //Получаем весь список идентификаторов
                Iterator it = measure_list.iterator();
                while (it.hasNext()){
@@ -432,8 +442,64 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                 }
                 row.put("Nominal", Nom);
                 row.put("Spc", Spc);
-                if (row.get("Fr")!=null){
-                    if (!row.get("Fr").toString().equals("")){
+                if (row.get("Status")!=null){
+                    if (!row.get("Status").toString().equals("")){
+                         if  (row.get("FL")!=null){
+                            if (row.get("FL").equals("")){
+                                row.put("FL", String.valueOf(1000000));
+                            }
+                         }else {
+                             row.put("FL", String.valueOf(1000000));
+                         } 
+                         if  (row.get("Fs")!=null){
+                            if (row.get("Fs").equals("")){
+                                row.put("Fs", String.valueOf(1000000));
+                            }
+                         }else {
+                             row.put("Fs", String.valueOf(1000000));
+                         } 
+                         if (row.get("Fr")!=null){
+                              if (row.get("Fr").equals("")){
+                                row.put("Fr", String.valueOf(1000000));
+                            }
+                         }else{
+                            row.put("Fr", String.valueOf(1000000)); 
+                         }
+                         if (row.get("R")!=null){
+                             if (row.get("R").equals("")){
+                                row.put("R", String.valueOf(0));
+                            }
+                         }else {
+                            row.put("R", String.valueOf(0)); 
+                         }
+                         if (row.get("C0")!=null){
+                             if (row.get("C0").equals("")){
+                                row.put("C0", String.valueOf(0));
+                            }
+                         }else{
+                            row.put("C0", String.valueOf(0)); 
+                         }
+                         if (row.get("C1")!=null){
+                              if (row.get("C1").equals("")){
+                                row.put("C1", String.valueOf(0));
+                            }
+                         }else {
+                              row.put("C1", String.valueOf(0));
+                         }
+                         if (row.get("L1")!=null){
+                             if (row.get("L1").equals("")){
+                                row.put("L1", String.valueOf(0));
+                            }  
+                         }else {
+                            row.put("L1", String.valueOf(0)); 
+                         }
+                         if (row.get("Q")!=null){
+                            if (row.get("Q").equals("")){
+                                row.put("Q", String.valueOf(0));
+                            }
+                         }else {
+                             row.put("Q", String.valueOf(0));
+                         }
                         data.add(row);
                     } 
                 } 
