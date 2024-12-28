@@ -22,7 +22,9 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import static Spektr.spektr_data.close_MSK;
 import static Spektr.spektr_data.getBloks;
+import static Spektr.spektr_data.getCloseMsk;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -108,6 +110,11 @@ public class Spektr extends HttpServlet {
                                         out.put("result", getCode(msk));
                                      
                                         break;
+                                    case "getCloseMskByDate":
+                                        String begin = echo.get("Begin").toString();
+                                        String end = echo.get("End").toString();
+                                        ArrayList result = getCloseMsk(begin, end);
+                                        out.put("result", result);
                                 }
                                 
                             }

@@ -40,6 +40,7 @@ public class GetQuery extends DB_Interface{
            if (Parameters!=null){
                 for (String L:Parameters){
                     st.setString(count, L);
+                    count++;
                 }
            }    
            try(ResultSet rs= st.executeQuery()){

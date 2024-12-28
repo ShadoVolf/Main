@@ -6,6 +6,7 @@
 package Spektr;
 
 import Admin.DB.Read.GetElementsArray;
+import Admin.DB.Read.GetQuery;
 import Admin.DB.Write.SaveIntoBase;
 import Admin.Servers.ServerDate;
 import java.sql.SQLException;
@@ -41,11 +42,22 @@ public class spektr_data {
               Data_mysql.put("MSK", msk.get("MSK").toString());
               Data_mysql.put("Close", ServerDate.getDB_STR());
               SaveIntoBase my = new SaveIntoBase("mySql","spektr_msk_archive"); //Выбираем таблицу БД
+              
+              GetElementsArray read_my = new GetElementsArray("mySql","spektr_msk_archive");
+              HashMap usl = new HashMap();
+              usl.put("MSK", msk.get("MSK").toString());
+              
+              
+              
               try {
-                   result = my.insert(Data_mysql);
+                  ArrayList read_array = read_my.GetArray(usl, null, 0, 0);
+                  if (read_array.isEmpty()){
+                     result = my.insert(Data_mysql);
                    String log ="Списываем мск " + msk.get("MSK").toString()+ " в архив "; 
                    boolean result1 = add_to_log(log, User);
-                   update_msk_spektr_date(msk.get("MSK").toString());
+                   update_msk_spektr_date(msk.get("MSK").toString());  
+                  }
+                  
             } catch (SQLException ex) {
                    Logger.getLogger(spektr_data.class.getName()).log(Level.SEVERE, null, ex);
                   }
@@ -54,6 +66,22 @@ public class spektr_data {
 
       return result;  
     }
+   /**
+    * Получения данных закрытых мск в заданный период
+    * @param Begin - формат YYYY-MM-dd
+    * @param End формат YYYY-MM-dd
+    * @return 
+    */ 
+    public static ArrayList getCloseMsk(String Begin, String End){
+        String sql = "Select * from `spektr_msk_archive` where Close > ? and Close< ?";
+        GetQuery q =  new GetQuery("mySql",null); 
+        ArrayList Parameters = new ArrayList();
+        Parameters.add(Begin);
+        Parameters.add(End);
+        ArrayList result =  q.getData(sql, Parameters);
+        return result;
+    }
+    
     
     /**
      * Выводит строку в лог спектра

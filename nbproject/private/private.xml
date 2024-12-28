@@ -32,15 +32,16 @@
     </editor-bookmarks>
     <open-files xmlns="http://www.netbeans.org/ns/projectui-open-files/2">
         <group>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/programs.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/RegProgramID.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/getProgramID.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/Spektr/spektr_data.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/RQ/SPEKTR/Bloks.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/setStatus.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/marker/GetText.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/servlets/update/Sevlet/Ajax/Update.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/MSK/RQ/MSK.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SPEKTR/Spektr.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_Sync.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/marker/Data.java</file>
             <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/BDService.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/WriteDataFiles.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/programs/Servlet/Ajax/GetProgramTypID.java</file>
         </group>
     </open-files>
 </project-private>

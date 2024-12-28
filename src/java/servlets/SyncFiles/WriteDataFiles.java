@@ -145,18 +145,44 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
        HashMap result = new HashMap();
        String FileName = FileMask.getPointIndex(Name);//Получаем имя файла без расширения
        ArrayList temp_array = Utils.SplitString.StrToArray(FileName, "_");
+       String Serial_Index = "0";
        if (temp_array.size()>=2){
-           result.put("MSK", temp_array.get(0).toString()); //Добавляем номер МСК
-           String Measure_Type="";
+           String msk_str;
+           if (temp_array.size() > 2){
+              msk_str = temp_array.get(0).toString() + "/" + temp_array.get(1).toString();
+           }
+           else {
+               msk_str = temp_array.get(0).toString();
+           }
+           
+           result.put("MSK", msk_str); //Добавляем номер МСК
+           String Measure_Type="0";
            //Определяем тип замера
            GetElementsArray my_read = new GetElementsArray("mySql","final_plating_measure_type");
-           HashMap usl = new HashMap();
-           usl.put("File_ID", temp_array.get(1).toString().toLowerCase()); 
            ArrayList measure_list = new ArrayList();
            try {
-               measure_list = my_read.GetArray(usl, null, 0, 0);
-               HashMap temp = (HashMap)measure_list.get(0);
-               Measure_Type =  temp.get("ID").toString();
+               measure_list = my_read.GetArray(null, null, 0, 0);
+               Iterator it_1 =  measure_list.iterator();
+               String mes_type_string;
+               if (temp_array.size() > 2)
+               {
+                 mes_type_string = temp_array.get(2).toString().toLowerCase();  
+               } else {
+                   mes_type_string = temp_array.get(1).toString().toLowerCase();
+               }
+               
+               while (it_1.hasNext()){
+                  HashMap temp = (HashMap)it_1.next();
+                  if (mes_type_string.contains(temp.get("File_ID").toString().toLowerCase()) || mes_type_string.contains(temp.get("File_ID_EN").toString().toLowerCase())){
+                    Measure_Type =  temp.get("ID").toString();
+                    String left_symbols = Utility.findMissingChars(mes_type_string, temp.get("File_ID").toString().toLowerCase());
+                    if (left_symbols.length()>0){
+                        Serial_Index = left_symbols;
+                    }
+                    break;
+                  }
+               }
+               result.put("Serial_Index", Serial_Index);
                result.put("Measure_Type", Measure_Type);//Добавляем тип замера
            } catch (SQLException ex) {
                Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
@@ -169,10 +195,24 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
    }
    private HashMap GetMeasureTypeKH2200(){
        HashMap result = new HashMap();
+       String Serial_Index="0";
        String FileName = FileMask.getPointIndex(Name);//Получаем имя файла без расширения
        ArrayList temp_array = Utils.SplitString.StrToArray(FileName, "-");
        if (temp_array.size()>=2){
-           result.put("MSK", temp_array.get(0).toString()+"-"+temp_array.get(1).toString()); //Добавляем номер МСК
+           String msk_str = temp_array.get(0).toString()+"-"+temp_array.get(1).toString();
+            if (msk_str.contains("_")){
+                msk_str = msk_str.replace("_", "/");
+            }
+            if (temp_array.contains("PRE") & temp_array.size() > 5)
+            {
+                Serial_Index = temp_array.get(2).toString();
+            } else if (temp_array.size() > 4){
+               Serial_Index = temp_array.get(2).toString(); 
+            } else {
+               Serial_Index="0"; 
+            }
+           result.put("Serial_Index", Serial_Index);
+           result.put("MSK", msk_str); //Добавляем номер МСК
            String Measure_Type="";
            //Определяем тип замера
            GetElementsArray my_read = new GetElementsArray("mySql","final_plating_measure_type");
@@ -185,16 +225,6 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                else {
                   MeasureID = "AFTER" ;
                }
-               /*if (temp_array.size()<=4){ //Если идентификатор отсутсвует в файле
-                 MeasureID = "AFTER";   
-               }
-               else {
-                  MeasureID = temp_array.get(temp_array.size()-1).toString();
-               }
-               if (MeasureID.equals("")){
-                   MeasureID = "AFTER";
-               }
-               */
                measure_list = my_read.GetArray(null, null, 0, 0); //Получаем весь список идентификаторов
                Iterator it = measure_list.iterator();
                while (it.hasNext()){
@@ -290,6 +320,37 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                 }
                 
             }
+            //Получаем референсные значения для точности настйройи
+            GetElementsArray ar_t = new GetElementsArray("Access","Tests");
+            ArrayList tests_temp =ar_t.GetArray(null, null, 0, 0, conn);
+            String FL_nominal = "";
+            String FR_Nominal = "";
+            Iterator it_1 = tests_temp.iterator(); //Поиск по всем строкам
+            while (it_1.hasNext())
+            {
+                HashMap t = (HashMap)it_1.next();
+                if (t.get("MeasurementType").toString().equals("FL") & t.get("Unit").toString().equals("ppm"))//Ищем значение номинала FL
+                {
+                   if (Utility.isValidDouble(t.get("ReferenceValue").toString()))
+                    {
+                     FL_nominal = t.get("ReferenceValue").toString(); 
+                
+                    } else{
+                         FL_nominal = String.valueOf("0");
+                    } 
+                }
+                if (t.get("MeasurementType").toString().equals("FR") & t.get("Unit").toString().equals("ppm"))//Ищем значение номинала FL
+                {
+                   if (Utility.isValidDouble(t.get("ReferenceValue").toString()))
+                    {
+                     FR_Nominal = t.get("ReferenceValue").toString(); 
+                
+                    } else{
+                         FR_Nominal = String.valueOf("0");
+                    } 
+                }
+                
+            }
             //Получаем данные
             GetElementsArray ar = new GetElementsArray("Access","Data");
             ArrayList result_list = ar.GetArray(null, null, 0, 0, conn);
@@ -304,6 +365,8 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                     cr.put("Pos", temp.get("Crystal#").toString());
                     cr.put("Nominal", Nominal);
                     cr.put("CL", CL);
+                    cr.put("FL_Nominal", FL_nominal);
+                    cr.put("FR_Nominal", FR_Nominal);
                   Data_result.put(temp.get("Crystal#").toString(), cr);
                 }
                 LinkedHashMap crystal = (LinkedHashMap)Data_result.get(temp.get("Crystal#").toString());

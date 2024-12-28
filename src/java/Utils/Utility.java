@@ -8,12 +8,14 @@ package Utils;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.Set;
 import java.util.Vector;
 import servlets.Options.NPK2ServerConstants;
 
@@ -185,5 +187,26 @@ public class Utility {
         } catch (NumberFormatException e) {
             return false;
         }
+    }
+    /**
+     * Метод выдает строку с символами из строки str1 которые не содержатся в str2
+     * @param str1 -  Исходная строка
+     * @param str2-  Строка образец  
+     * @return  - строка со\держащия символы из Исзодной строки которых нет в образце
+     */
+    public static String findMissingChars(String str1, String str2) {
+        Set<Character> charSet2 = new HashSet<>();
+        for (char c : str2.toCharArray()) {
+            charSet2.add(c);
+        }
+
+        StringBuilder missingChars = new StringBuilder();
+        for (char c : str1.toCharArray()) {
+            if (!charSet2.contains(c)) {
+                missingChars.append(c);
+            }
+        }
+
+        return missingChars.toString();
     }
 }
