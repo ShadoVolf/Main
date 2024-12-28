@@ -296,6 +296,7 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
    protected boolean CopyMDB_Vertical(String TableName){
        boolean result=false;
        HashMap TableHeaders=getTableHeaders("Default"); //Получаем заголовки таблицы
+       
         try {
             Connection conn=ConnectAccess.ConnectAccessFile(path, FileMask.getPointIndex(Name)+".mdb");  //Загружаем файл
             //Получаем номинал
@@ -303,6 +304,7 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
             ArrayList nom_temp =ar_n.GetArray(null, null, 0, 0, conn);
             String Nominal = "";
             String CL ="";
+            String Spc_str = "";
             if (nom_temp.size()>0){
                 HashMap t = (HashMap)nom_temp.get(0);
                 if (Utility.isValidDouble(t.get("ReferenceFrequency").toString()))
@@ -318,6 +320,15 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                 } else{
                     Nominal = String.valueOf("0");
                 }
+                 String spc_temp = t.get("FileName").toString();
+                 int lastSlashIndex = spc_temp.lastIndexOf('\\'); // Используем \\ для экранирования \ в Java
+                 
+                    if (lastSlashIndex != -1) {
+                        Spc_str = spc_temp.substring(lastSlashIndex + 1);
+                        
+                    } else {
+                     System.out.println("Символ '/' не найден в пути.");
+                    }
                 
             }
             //Получаем референсные значения для точности настйройи
@@ -367,6 +378,7 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                     cr.put("CL", CL);
                     cr.put("FL_Nominal", FL_nominal);
                     cr.put("FR_Nominal", FR_Nominal);
+                    cr.put("Spc", Spc_str);
                   Data_result.put(temp.get("Crystal#").toString(), cr);
                 }
                 LinkedHashMap crystal = (LinkedHashMap)Data_result.get(temp.get("Crystal#").toString());
