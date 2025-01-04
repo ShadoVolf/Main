@@ -201,7 +201,7 @@ log_text("Проверка наличия таблиц на сервере");
      SlaveServersOptions.add(sync_options);
     log_text("Сервер  "+server.get("Name").toString()+" Синхронизация "+sync_options.get("Sync").toString()+" Таймер синхронизации "+sync_options.get("Sync_Timer").toString()+" Время начала синхронизации "+sync_options.get("Start_Time").toString()); 
     if (RunSync){ 
-       if (server.get("IP").toString().equals("D-0215")){
+       if (server.get("IP").toString().equals("MES2")){
         DB_SYNC_SERVER_Timer server_start_timer= new DB_SYNC_SERVER_Timer ();
         server_start_timer.RunTimer(MainServer, ControlServer, server, TablesData, sync_options);
         }

@@ -144,6 +144,21 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
    private HashMap GetMeasureType(){
        HashMap result = new HashMap();
        String FileName = FileMask.getPointIndex(Name);//Получаем имя файла без расширения
+       boolean lot_msk = false;
+       ArrayList temp_array_msk =  new ArrayList(); // Создаем массив со списком МСК
+       if (FileName.contains("+")){ // Если строчка содержит несколько мск разделенных знаком +
+           temp_array_msk = Utils.SplitString.StrToArray(FileName, "\\+"); // Разбиваем на несколько строк по знаку +
+           result.put("MSK_Count", temp_array_msk.size()); //Устанавлливаем счетчик мск
+           lot_msk = true;
+       }
+       else {
+          result.put("MSK_Count", 0); 
+       }
+       if (lot_msk) // Если в файле несколько мск
+       { 
+           FileName = temp_array_msk.get(temp_array_msk.size()-1).toString(); // Берем последнюю вместе с типом замера
+           temp_array_msk.remove(temp_array_msk.size()-1);
+       }
        ArrayList temp_array = Utils.SplitString.StrToArray(FileName, "_");
        String Serial_Index = "0";
        if (temp_array.size()>=2){
@@ -184,6 +199,28 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                }
                result.put("Serial_Index", Serial_Index);
                result.put("Measure_Type", Measure_Type);//Добавляем тип замера
+               ArrayList msk_list = new ArrayList();
+               if (lot_msk) // Если в файле несколько МСК
+               {
+                   //Создаем список мск
+                   Iterator it = temp_array_msk.iterator();
+                   while (it.hasNext()){
+                       String msk_str_lot = "";
+                       ArrayList temp_array_lot = Utils.SplitString.StrToArray(it.next().toString(), "_");
+                        if (temp_array_lot.size()>=1){
+                            if (temp_array_lot.size() > 1){
+                                 msk_str_lot = temp_array_lot.get(0).toString() + "/" + temp_array_lot.get(1).toString();
+                             }
+                            else {
+                                 msk_str_lot = temp_array_lot.get(0).toString();
+                            }
+                        }
+                       msk_list.add(msk_str_lot);
+                    }
+                  //msk_list.remove(msk_str);
+                  result.put("MSK_List", msk_list);
+               }   
+               
            } catch (SQLException ex) {
                Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
            }
@@ -334,8 +371,8 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
             //Получаем референсные значения для точности настйройи
             GetElementsArray ar_t = new GetElementsArray("Access","Tests");
             ArrayList tests_temp =ar_t.GetArray(null, null, 0, 0, conn);
-            String FL_nominal = "";
-            String FR_Nominal = "";
+            String FL_nominal = String.valueOf("0");
+            String FR_Nominal = String.valueOf("0");
             Iterator it_1 = tests_temp.iterator(); //Поиск по всем строкам
             while (it_1.hasNext())
             {
@@ -400,15 +437,42 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
             }
             SaveIntoBase my_save = new SaveIntoBase("mySql",TableName); //Сохраняем данные в БД
             HashMap MeasureType =GetMeasureType(); //Получаем МСК и тип замера
-            String Measure_ID = getMeasurePlatingID(MeasureType); //Получаем ID замера
-            for (Object key: Data_result.keySet())
-            {
-              HashMap ins_data =(HashMap)Data_result.get(key.toString());
-              addFilesData(ins_data); //Добавляем данные файла измерений
-              ins_data.putAll(MeasureType);//Добавляем МСК и тип измерения
-              ins_data.put("Measure_ID", Measure_ID);//добавляем ID замера
-              my_save.insert(ins_data);
+            if ((Integer)MeasureType.get("MSK_Count") > 0){
+                ArrayList msk_list = (ArrayList)MeasureType.get("MSK_List");
+                Iterator it_msk = msk_list.iterator();
+                while (it_msk.hasNext()){
+                    HashMap temp_msk = new HashMap(MeasureType); // Создаем копию данных
+                    temp_msk.remove("MSK_List");
+                    String temp_msk_str = it_msk.next().toString();
+                    temp_msk.remove("MSK");
+                    temp_msk.put("MSK", temp_msk_str);
+                    String Measure_ID = getMeasurePlatingID(temp_msk); //Получаем ID замера
+                         for (Object key: Data_result.keySet())
+                            {
+                                HashMap ins_data =(HashMap)Data_result.get(key.toString());
+                                addFilesData(ins_data); //Добавляем данные файла измерений
+                                ins_data.putAll(temp_msk);//Добавляем МСК и тип измерения
+                                ins_data.put("Measure_ID", Measure_ID);//добавляем ID замера
+                                my_save.insert(ins_data);
+                            }
+                }
+                
+            } 
+// Если мск одно
+                if (MeasureType.containsKey("MSK_List")){
+                     MeasureType.remove("MSK_List");
+                 }
+                 String Measure_ID = getMeasurePlatingID(MeasureType); //Получаем ID замера
+                 
+                    for (Object key: Data_result.keySet())
+                        {
+                            HashMap ins_data =(HashMap)Data_result.get(key.toString());
+                            addFilesData(ins_data); //Добавляем данные файла измерений
+                            ins_data.putAll(MeasureType);//Добавляем МСК и тип измерения
+                            ins_data.put("Measure_ID", Measure_ID);//добавляем ID замера
+                            my_save.insert(ins_data);
             }
+            
            dbWrite();// Запись информации в таблицу final plating files 
            FilesUpdate();// Обновляем таблицу Files
           if (Data_result.size()>0){
