@@ -292,7 +292,7 @@ public class createFile extends HttpServlet {
             GetElementsArray t1= new GetElementsArray("mySql","Marker_regime_Filtr");
             Vector Filtr_Regime=t1.GetElementsHashMap(GetNomByID.getKorpusByID(Nom_ID),"ID", Fields, "0");
             HashMap Filtr_Regime_hash=(HashMap)Filtr_Regime.get(0);
-            if (LaserType==1){
+            if (LaserType==1 || LaserType==2){
                 String scale="Scale "+Filtr_Regime_hash.get("X_Scale").toString()+","+Filtr_Regime_hash.get("Y_Scale").toString();
                 text.addElement(scale);
             }
