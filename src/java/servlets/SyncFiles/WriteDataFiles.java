@@ -230,7 +230,75 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
        
        return result;
    }
-   private HashMap GetMeasureTypeKH2200(){
+   private HashMap GetMeasureTypeKH2200() {
+    HashMap result = new HashMap();
+    String Serial_Index = "0";
+    String FileName = FileMask.getPointIndex(Name); // Получаем имя файла без расширения
+    ArrayList temp_array = Utils.SplitString.StrToArray(FileName, "-");
+    
+    if (temp_array.size() >= 2) {
+        String msk_str = temp_array.get(0).toString() + "-" + temp_array.get(1).toString();
+        if (msk_str.contains("_")) {
+            msk_str = msk_str.replace("_", "/");
+        }
+        
+        // Исправленная логика определения Serial_Index
+        if (temp_array.contains("PRE")) {
+            if (temp_array.size() == 6) {
+                // Структура: XXX-YYY-Z-Дата-Время-PRE
+                // Z - это Serial_Index
+                Serial_Index = temp_array.get(2).toString();
+            } else if (temp_array.size() == 5) {
+                // Структура: XXX-YYY-Дата-Время-PRE
+                // Нет Serial_Index, оставляем "0"
+                Serial_Index = "0";
+            }
+        } else {
+            if (temp_array.size() == 5) {
+                // Структура: XXX-YYY-Z-Дата-Время
+                // Z - это Serial_Index
+                Serial_Index = temp_array.get(2).toString();
+            } else if (temp_array.size() == 4) {
+                // Структура: XXX-YYY-Дата-Время
+                // Нет Serial_Index, оставляем "0"
+                Serial_Index = "0";
+            }
+        }
+        
+        result.put("Serial_Index", Serial_Index);
+        result.put("MSK", msk_str); // Добавляем номер МСК
+        String Measure_Type = "";
+        
+        // Определяем тип замера
+        GetElementsArray my_read = new GetElementsArray("mySql", "final_plating_measure_type");
+        ArrayList measure_list;
+        try {
+            String MeasureID = "AFTER";
+            if (temp_array.contains("PRE")) {
+                MeasureID = "PRE";
+            } else {
+                MeasureID = "AFTER";
+            }
+            
+            measure_list = my_read.GetArray(null, null, 0, 0); // Получаем весь список идентификаторов
+            Iterator it = measure_list.iterator();
+            while (it.hasNext()) {
+                HashMap temp = (HashMap) it.next();
+                if (temp.get("File_ID_EN").toString().contains(MeasureID)) {
+                    Measure_Type = temp.get("ID").toString();
+                    break;
+                }
+            }
+            result.put("Measure_Type", Measure_Type); // Добавляем тип замера
+        } catch (SQLException ex) {
+            Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
+        }
+    }
+    
+    return result;
+}
+   //Старый вариант функции
+   private HashMap GetMeasureTypeKH2200_OLD(){
        HashMap result = new HashMap();
        String Serial_Index="0";
        String FileName = FileMask.getPointIndex(Name);//Получаем имя файла без расширения

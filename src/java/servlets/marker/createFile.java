@@ -388,6 +388,7 @@ public class createFile extends HttpServlet {
                 SimpleDateFormat dateFormat = new SimpleDateFormat(Filtr_text_hash.get("Date_Format").toString());
                text.addElement("Text \""+dateFormat.format(new Date())+"\"");  
             }
+            /*
             if (Filtr_text_hash.get("N").toString().equals("1")){
                 String counterPos="vpa "+Filtr_Regime_hash.get("N_Position").toString();
             
@@ -402,6 +403,99 @@ public class createFile extends HttpServlet {
             text.addElement(counter);
             text.addElement(counter1);
             }
+            
+           if (Filtr_text_hash.get("N").toString().equals("1")){
+
+    // --- Number_Z: сколько изделий в серии ---
+    int numberZ = 1;
+    try {
+        Object nzObj = Filtr_text_hash.get("Number_Z");
+        if (nzObj != null) numberZ = Integer.parseInt(nzObj.toString());
+    } catch (Exception e) { numberZ = 1; }
+    if (numberZ < 1) numberZ = 1;
+
+    // --- Начальное значение номера (из opt.get(1) — Numbers.get(0)) ---
+    int start;
+    try {
+        start = Integer.parseInt(Numbers.get(0).toString());
+    } catch (Exception e) { start = 1; }
+
+    // Конечное значение для ведущего счётчика: ровно numberZ значений.
+    // Начало и конец включительно, поэтому end = start + numberZ - 1.
+    //int end = start + numberZ - 1;
+
+    String nPos = Filtr_Regime_hash.get("N_Position").toString();
+    boolean secondSide = "1".equals(Filtr_text_hash.get("N_Second_Side").toString());
+    String b = secondSide ? "!" : "";
+
+    // --- Определяем счётчики ---
+    // counter 1 - ведущий: цикл start..end
+    // counter 2 - ведомый: серия, шаг 1, ведущий = 1
+    text.addElement("counter 1," + "1" + "," + numberZ + ",1,,");
+    text.addElement("counter 2," + start + ",999,1,1");
+
+    // --- Выводим ВЕДОМЫЙ (серия) на основной позиции ---
+    text.addElement(b + "vpa " + nPos);
+    text.addElement(b + "textcounter 2,3,0,1");
+
+    // --- Продвигаем ВЕДУЩИЙ ---
+    text.addElement(b + "stepcounter 1,1");
+
+    // --- Выводим ВЕДУЩИЙ на «второй стороне» (его вывод тоже модифицирует) ---
+    //     Если вторая сторона не нужна — пользователь уберёт эту пару строк позже,
+    //     но она нужна для корректного инкремента.
+    //text.addElement(b + "vpa " + nPos);
+    //text.addElement(b + "textcounter 1,3,0,1");
+}
+ */          
+if (Filtr_text_hash.get("N").toString().equals("1")){
+
+    // --- Сколько изделий в серии (Number_Z) ---
+    int numberZ = 1;
+    try {
+        Object nzObj = Filtr_text_hash.get("Number_Z");
+        if (nzObj != null) numberZ = Integer.parseInt(nzObj.toString());
+    } catch (Exception e) { numberZ = 1; }
+    if (numberZ < 1) numberZ = 1;
+
+    // --- Число знаков серийного номера (N_Digit_Count) ---
+    int digitCount = 3;                      // поведение по умолчанию — как раньше
+    try {
+        Object dcObj = Filtr_text_hash.get("N_Digit_Count");
+        if (dcObj != null) digitCount = Integer.parseInt(dcObj.toString());
+    } catch (Exception e) { digitCount = 3; }
+    if (digitCount < 1)  digitCount = 1;
+    if (digitCount > 10) digitCount = 10;
+
+    // Верхняя граница для счётчика 2 (10^digitCount - 1):
+    // 2 знака -> 99, 3 -> 999, 4 -> 9999
+    int counterMax = (int)Math.pow(10, digitCount) - 1;
+
+    // --- Начальное значение номера (из opt.get(1) — Numbers.get(0)) ---
+    int start;
+    try {
+        start = Integer.parseInt(Numbers.get(0).toString());
+    } catch (Exception e) { start = 1; }
+
+    String nPos = Filtr_Regime_hash.get("N_Position").toString();
+    boolean secondSide = "1".equals(Filtr_text_hash.get("N_Second_Side").toString());
+    String b = secondSide ? "!" : "";
+
+    // --- Определяем счётчики ---
+    // counter 1 — ведущий: цикл 1..numberZ (кол-во изделий в серии)
+    // counter 2 — ведомый: начинается с start, шаг 1, мастер = 1
+    text.addElement("counter 1," + "1" + "," + numberZ + ",1,,");
+    text.addElement("counter 2," + start + "," + counterMax + ",1,1");
+
+    // --- Выводим ВЕДОМЫЙ (серийный номер) ---
+    // Второй параметр textcounter — ширина номера в знаках
+    text.addElement(b + "vpa " + nPos);
+    text.addElement(b + "textcounter 2," + digitCount + ",0,1");
+
+    // --- Продвигаем ВЕДУЩИЙ ---
+    text.addElement(b + "stepcounter 1,1");
+}           
+           
              if (Filtr_text_hash.get("Enter").toString().equals("1")){
                  if (Filtr_text_hash.get("Enter_Char").toString().contains("|")){
                      String FirstLatter=Filtr_text_hash.get("Enter_Char").toString().substring(0, 1);
@@ -966,7 +1060,7 @@ public class createFile extends HttpServlet {
                         //Создаем выходной обьект LIST
                         ArrayList OUT = new ArrayList();
                           //Проверяем наличие номенклатуры в списке проверенных
-                        if (Nomenklatura.RK.Data.isMarkerPass(echo.get("Nomenklatura").toString())){
+                        if (RQ.Nomenklatura.RK.Data.isMarkerPass(echo.get("Nomenklatura").toString())){
                             //Проверяем тип изделия Резонатор (1) / Фильтр (2)
                             if (echo.get("ProductID").toString().equals("1")){
                                 MarkerFile mr = new MarkerFile();

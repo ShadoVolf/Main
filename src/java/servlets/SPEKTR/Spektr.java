@@ -115,6 +115,25 @@ public class Spektr extends HttpServlet {
                                         String end = echo.get("End").toString();
                                         ArrayList result = getCloseMsk(begin, end);
                                         out.put("result", result);
+                                        break;
+                                    case "add_Psi_operation": // Добавляет операцию ПСИ в таблицу операций
+                                        String msk_ = echo.get("MSK").toString();
+                                        String User_ = echo.get("User").toString();
+                                        //boolean result_b = MSK.RQ.MSK.add_msk_PSI_operation(msk_, User_);
+                                        boolean result_b= true;
+                                        if (result_b){    
+                                            out.put("result", "OK");
+                                        }
+                                        else {
+                                           out.put("result", "BAD"); 
+                                        }
+                                            
+                                        break;
+                                    case "getCount_100":
+                                        String msk_name = echo.get("Msk_Name").toString();
+                                        int out_count = MSK.RQ.MSK.getMskCount_100(String.valueOf(MSK.RQ.MSK.getMskCode(msk_name)));
+                                        out.put("result", out_count);
+
                                 }
                                 
                             }

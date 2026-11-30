@@ -136,10 +136,9 @@ public class SetMarker extends HttpServlet {
             try (Connection base = Connect.getConnection("MSSql")) {
                 String sql;
                 try (Statement st = base.createStatement()) {
-                    sql="Update [МСК] WITH (ROWLOCK, XLOCK, HOLDLOCK) set [НомераРК]='"+m.BeginN+"..."+m.EndN+"' where [мскРеал]='"+m.Msk+"'";
+                    sql="Update [МСК] WITH (UPDLOCK, ROWLOCK) set [НомераРК]='"+m.BeginN+"..."+m.EndN+"' where [мскРеал]='"+m.Msk+"'";
                     st.executeUpdate("BEGIN TRANSACTION");
                     st.executeUpdate(sql);
-                    st.executeUpdate("WAITFOR DELAY '00:00:03'");
                     st.executeUpdate("COMMIT TRANSACTION");
                     
                 }

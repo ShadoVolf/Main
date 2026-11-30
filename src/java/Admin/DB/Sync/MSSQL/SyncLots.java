@@ -108,7 +108,8 @@ public class SyncLots {
         TableNames.put("DEPARTMENT", "DEPARTMENT");
         TableNames.put("nomeklatura_rk", "Номенклатура");
         TableNames.put("resonatorType_RQ", "НомРКНомера");
-        TableNames.put("LotRK", "ИзвещенияЗаказыНомераИзделий");  
+        TableNames.put("LotRK", "ИзвещенияЗаказыНомераИзделий"); 
+        TableNames.put("заказы1с_новые", "Заказы1СНовые"); 
    }
  
    private void log_text(String mes){
@@ -228,7 +229,8 @@ public class SyncLots {
       }  
    }
    
-   public ArrayList AddRowIndex(String TableName, HashMap CurrentTable) throws SQLException{
+ 
+   public ArrayList AddRowIndex(String TableName, HashMap CurrentTable, String syncType) throws SQLException{
        BDService db= new BDService("mySql");
    log_text("Начата синхронизация таблицы MSSQL "+CurrentTable.get("Name").toString()+"   "+ServerDate.getDB_STR());      
         long start=System.currentTimeMillis();
@@ -243,7 +245,7 @@ public class SyncLots {
   GetElementsArray main= new GetElementsArray("MSSql",TableNames.get(CurrentTable.get("Name").toString()).toString()); 
   GetElementsArray slave= new GetElementsArray("mySql",TableName,MainServer); 
   ArrayList Table_Main_Data= new ArrayList();
-  if (SyncStatus<100){  
+  if ((SyncStatus<100 & !syncType.equals("Full")) || (syncType.equals("Add"))){  
               log_text("Выбрано добавление строк");
                 String PrimaryIndex=slave.getPrimaryKey(null);  
                 HashMap sort= new HashMap();  // формируем сортировку по основному индексу таблицы
@@ -254,8 +256,15 @@ public class SyncLots {
                 ArrayList Fields = new ArrayList();
                 Fields.add(PrimaryIndex);
                 ArrayList tempMain=slave.GetArray(sort,Fields, 0, 1);
-                HashMap MTem=(HashMap)tempMain.get(0);
-                String MainIndex=MTem.get(PrimaryIndex).toString();
+                String MainIndex;
+                if (tempMain.isEmpty())
+                {
+                  MainIndex = "0";  
+                }else {
+                   HashMap MTem=(HashMap)tempMain.get(0);
+                   MainIndex=MTem.get(PrimaryIndex).toString(); 
+                }
+                
                 HashMap usl2 = new HashMap();
                 usl2.put("Sign", ">");
                 String PrimaryKey_Main=(String) Utils.Utility.getKeyByValue(TableFields,PrimaryIndex);
@@ -278,7 +287,7 @@ public class SyncLots {
                        
                     }
   }
-  else if(SyncStatus>100.2){
+  else if((SyncStatus>100.2 & !syncType.equals("Add")) || syncType.equals("Full")){
       log_text("Выбрано полная синхронизация");
       st_slave.Trancate();
       int bdCount=0;

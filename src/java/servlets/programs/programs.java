@@ -462,7 +462,18 @@ public class programs {
             if (!temp_hash.isEmpty())
             {
                 IP = temp_hash.get("IP").toString();
-                Serial = temp_hash.get("Serail").toString();
+                if (temp_hash.containsKey("Serail")) {
+                    if (temp_hash.get("Serail")!=null){
+                        Serial = temp_hash.get("Serail").toString();
+                    }
+                    else {
+                        Serial = "-------";
+                    }
+                }
+                else {
+                    Serial = "-----";
+                }
+                
                 if (temp_hash.get("Type")!=null)
                 {
                     Type = temp_hash.get("Type").toString();   

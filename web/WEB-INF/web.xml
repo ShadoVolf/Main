@@ -748,6 +748,10 @@
         <servlet-name>Programs</servlet-name>
         <servlet-class>servlets.programs.Servlet.Ajax.Programs</servlet-class>
     </servlet>
+    <servlet>
+        <servlet-name>Sync1CZakaz</servlet-name>
+        <servlet-class>servlets.service.DB.Servlet.Sync1CZakaz</servlet-class>
+    </servlet>
     <servlet-mapping>
         <servlet-name>Dispatcher</servlet-name>
         <url-pattern>/Dispatcher</url-pattern>
@@ -1498,6 +1502,10 @@
     <servlet-mapping>
         <servlet-name>Programs</servlet-name>
         <url-pattern>/Programs</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>Sync1CZakaz</servlet-name>
+        <url-pattern>/Sync1CZakaz</url-pattern>
     </servlet-mapping>
     <session-config>
         <session-timeout>

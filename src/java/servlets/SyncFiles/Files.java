@@ -581,11 +581,13 @@ public class Files {
             switch (MType) {
                 case ("Saunders"):
                    MdbWrite g= new MdbWrite(FileName,ID,ServerName); 
-                   f=g.copyDBSaunders(); 
+                   f=g.copyDBSaunders();
+                   result.put("Status", "True");
                    break;
                 case ("Transat"):
                    MdtWrite g1= new MdtWrite(FileName,ID,ServerName);
                    f=g1.writeTransat();
+                   result.put("Status", "True");
                    break;
                 case ("KH7700"):
                     g3= new DBFWrite(FileName, ID);

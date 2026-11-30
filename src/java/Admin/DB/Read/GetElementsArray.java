@@ -279,6 +279,9 @@ public class GetElementsArray extends Connect{
 //Добавляем количество выбираемых записей
 //*************************************************************************************************************************
                  if (Limit>0){
+                     if (Sort==null & DBType.equals("MSSql")){
+                      builder.append(" ORDER BY (SELECT NULL) ");   
+                     }
                      if (DBType.equals("mySql")){
                         if (Begin>0){
                              builder.append(" Limit ").append(String.valueOf(Begin)).append(",").append(String.valueOf(Limit));

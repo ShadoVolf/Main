@@ -38,7 +38,8 @@ public class GetFiltrNumbers extends HttpServlet {
      * @throws ServletException if a servlet-specific error occurs
      * @throws IOException if an I/O error occurs
      */
-    public static Vector getNumbers(Vector t){
+    
+    public static Vector getNumbers_old(Vector t){
         String str=t.get(0).toString();
         int number=(Integer)t.get(1);
          Vector n =new Vector();       
@@ -99,6 +100,80 @@ public class GetFiltrNumbers extends HttpServlet {
         
         return n;
     } 
+    public static Vector getNumbers(Vector t){
+    String str     = t.get(0).toString();
+    int    number  = (Integer)t.get(1);
+    Vector n       = new Vector();
+    String Begin_N = null;
+    String End_N   = null;
+    String L_Number;
+    int    l_n;
+    int    digits  = 3; // по умолчанию, как было
+
+    try {
+        Connection base;
+        PreparedStatement statement;
+        String sql;
+        ResultSet rs;
+
+        base = Connect.getConnection("mySql");
+        String Type_ID = GetNomByID.getIDByNom(str);
+
+        // --- Читаем N_Digit_Count для данной номенклатуры ---
+        try {
+            PreparedStatement stDig = base.prepareStatement(
+                "Select N_Digit_Count FROM marker_text_filtr where Nom_ID=?");
+            stDig.setString(1, Type_ID);
+            ResultSet rsDig = stDig.executeQuery();
+            if (rsDig.first()) {
+                String d = rsDig.getString("N_Digit_Count");
+                if (d != null && d.length() > 0) digits = Integer.parseInt(d);
+            }
+            stDig.close();
+        } catch (Exception ignore) { /* оставляем 3 */ }
+
+        if (digits < 1)  digits = 1;
+        if (digits > 10) digits = 10;
+        int maxVal = (int)Math.pow(10, digits) - 1;
+
+        // --- Текущее последнее значение для этой номенклатуры ---
+        sql = "Select * FROM Marker_Filtr where Nom_ID='" + Type_ID + "' Order by ID";
+        statement = base.prepareStatement(sql);
+        rs = statement.executeQuery();
+        if (rs.last()){
+            L_Number = rs.getString("End_N");
+            l_n = Integer.valueOf(L_Number);
+        }
+        else {
+            l_n = 0;
+        }
+
+        // перенос через максимум для текущего числа знаков
+        if (l_n + number > maxVal){
+            l_n = 0;
+        }
+
+        Begin_N = padLeft(String.valueOf(l_n + 1),      digits);
+        End_N   = padLeft(String.valueOf(l_n + number), digits);
+
+        statement.close();
+        base.close();
+
+        n.addElement(Begin_N);
+        n.addElement(End_N);
+    }
+    catch (SQLException ex) {
+        System.err.print("Error  get Filtr Numbers");
+    }
+    return n;
+}
+
+/** Дополняет строку ведущими нулями до длины len. */
+private static String padLeft(String s, int len){
+    StringBuilder sb = new StringBuilder(s);
+    while (sb.length() < len) sb.insert(0, '0');
+    return sb.toString();
+}
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
         response.setContentType("text/html;charset=UTF-8");

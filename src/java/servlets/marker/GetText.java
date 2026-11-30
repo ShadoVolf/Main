@@ -304,7 +304,7 @@ public class GetText extends HttpServlet {
                             Code=true;
                             }
                         HashMap MskData=MSK.getMsk(echo, Code);
-                        String NomStr=Nomenklatura.RK.Data.getNomByID(MskData.get("КодНоменклатуры").toString());
+                        String NomStr=RQ.Nomenklatura.RK.Data.getNomByID(MskData.get("КодНоменклатуры").toString());
                         //Vector t =getText(Msk);  
                         Data d= new Data();
                         HashMap MSK= new HashMap();

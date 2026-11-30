@@ -51,7 +51,17 @@ public class Bloks {
             if (temp_res.size()>0){
                 for (Iterator it = temp_res.iterator(); it.hasNext();) {
                     HashMap key = (HashMap)it.next();
-                    result = result + Integer.parseInt(key.get("Количество").toString());
+                     int temp_result=0;
+                    if (key.containsKey("Количество")){
+                        if (key.get("Количество")!= null){
+                            temp_result = Integer.parseInt(key.get("Количество").toString());
+                        }
+                        else {
+                            temp_result=0;
+                        }
+                        
+                    }
+                    result = result + temp_result;
                 }
             }
             

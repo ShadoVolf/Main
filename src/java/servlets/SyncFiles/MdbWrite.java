@@ -911,9 +911,135 @@ public class MdbWrite {
             
          }  
         return f;
-    }   
+    }
+ 
+ private String transliterate(String input) {
+    if (input == null) return null;
+    
+    char[] rusLower = {'а','б','в','г','д','е','ё','ж','з','и','й','к','л','м','н','о','п','р','с','т','у','ф','х','ц','ч','ш','щ','ъ','ы','ь','э','ю','я'};
+    String[] latLower = {"a","b","v","g","d","e","yo","zh","z","i","y","k","l","m","n","o","p","r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya"};
+    
+    char[] rusUpper = {'А','Б','В','Г','Д','Е','Ё','Ж','З','И','Й','К','Л','М','Н','О','П','Р','С','Т','У','Ф','Х','Ц','Ч','Ш','Щ','Ъ','Ы','Ь','Э','Ю','Я'};
+    String[] latUpper = {"A","B","V","G","D","E","Yo","Zh","Z","I","Y","K","L","M","N","O","P","R","S","T","U","F","Kh","Ts","Ch","Sh","Shch","","Y","","E","Yu","Ya"};
+    
+    StringBuilder sb = new StringBuilder();
+    for (char c : input.toCharArray()) {
+        boolean replaced = false;
+        // Заглавные
+        for (int i = 0; i < rusUpper.length; i++) {
+            if (c == rusUpper[i]) {
+                sb.append(latUpper[i]);
+                replaced = true;
+                break;
+            }
+        }
+        // Строчные
+        if (!replaced) {
+            for (int i = 0; i < rusLower.length; i++) {
+                if (c == rusLower[i]) {
+                    sb.append(latLower[i]);
+                    replaced = true;
+                    break;
+                }
+            }
+        }
+        if (!replaced) {
+            sb.append(c);
+        }
+    }
+    return sb.toString();
+}
 
- private boolean writeSetupHeaders(){
+private boolean writeSetupHeaders() {
+    boolean f = false;
+    try {
+        String accdb = "SELECT * FROM `setup file headers`";
+        Statement s = conn.createStatement();
+        s.execute(accdb);
+        ResultSet rs = s.getResultSet();
+
+        try (Connection base = Connect.getConnection("mySql");
+             Statement temp = base.createStatement()) {
+
+            while (rs != null && rs.next()) {
+                // Транслитерация всех строковых полей, содержащих кириллицу
+                String strFileName    = transliterate(rs.getString("strFileName"));
+                String strFrequencyType = transliterate(rs.getString("strFrequencyType"));
+                String strBasePowerUnit = transliterate(rs.getString("strBasePowerUnit"));
+                String strLoadType     = transliterate(rs.getString("strLoadType"));
+                String strSpurPowerUnit1 = transliterate(rs.getString("strSpurPowerUnit1"));
+                String strSweepType    = transliterate(rs.getString("strSweepType"));
+                
+                // Поля из Map (filename, machine)
+                String nameFromMap   = transliterate(filename.get("Name").toString());
+                String machineName   = transliterate(machine.get("Name").toString());
+                String machineType   = machine.get("Type").toString(); // обычно без кириллицы
+                String md5           = filename.get("MD5").toString();
+                String fileId        = filename.get("ID").toString();
+                String size          = filename.get("Size").toString();
+
+                // Корректировка формата даты (удаляем миллисекунды)
+                String dtFileDateStr = rs.getString("dtFileDate");
+                String formattedDate = dtFileDateStr;
+                if (dtFileDateStr != null && dtFileDateStr.contains(".")) {
+                    formattedDate = dtFileDateStr.substring(0, dtFileDateStr.indexOf('.'));
+                }
+
+                String sql = "INSERT INTO `setup file headers` (" +
+                        "nSetupFilesID, nSetupFileIndex, strFileName, dtFileDate, strFrequencyType, " +
+                        "fReferenceFrequency, fResistance, fPower, strBasePowerUnit, fReferenceCL, " +
+                        "fPhysicalLoad, strLoadType, fSpurResistance1, fSpurPower1, strSpurPowerUnit1, " +
+                        "fSearchDelay, fSearchSweepRange, fSearchSweepStart, fSearchSweepStop, fSearchStepSize, " +
+                        "strSweepType, nAverages, Name, Size, Machine, MD5, M_Type, File_ID) VALUES ('" +
+                        rs.getInt("nSetupFilesID") + "','" +
+                        rs.getInt("nSetupFileIndex") + "','" +
+                        strFileName + "','" +
+                        formattedDate + "','" +
+                        strFrequencyType + "','" +
+                        rs.getDouble("fReferenceFrequency") + "','" +
+                        rs.getDouble("fResistance") + "','" +
+                        rs.getDouble("fPower") + "','" +
+                        strBasePowerUnit + "','" +
+                        rs.getDouble("fReferenceCL") + "','" +
+                        rs.getDouble("fPhysicalLoad") + "','" +
+                        strLoadType + "','" +
+                        rs.getDouble("fSpurResistance1") + "','" +
+                        rs.getDouble("fSpurPower1") + "','" +
+                        strSpurPowerUnit1 + "','" +
+                        rs.getDouble("fSearchDelay") + "','" +
+                        rs.getDouble("fSearchSweepRange") + "','" +
+                        rs.getDouble("fSearchSweepStart") + "','" +
+                        rs.getDouble("fSearchSweepStop") + "','" +
+                        rs.getDouble("fSearchStepSize") + "','" +
+                        strSweepType + "','" +
+                        rs.getInt("nAverages") + "','" +
+                        nameFromMap + "','" +
+                        size + "','" +
+                        machineName + "','" +
+                        md5 + "','" +
+                        machineType + "','" +
+                        fileId + "')";
+
+                temp.executeUpdate(sql);
+            }
+            f = true;
+            s.close();
+        } catch (Exception ex) {
+            String Mes = "Не удается записать данные в таблицу Setup headers путь " + path +
+                         " файл " + Name + " установка " + ProgramID + " тип установки " +
+                         machine.get("Name").toString() + " File_ID " + filename.get("ID").toString();
+            Error(Mes);
+        }
+    } catch (SQLException ex) {
+        String Mes = "Не удается записать данные в таблицу Setup headers путь " + path +
+                     " файл " + Name + " установка " + ProgramID + " тип установки " +
+                     machine.get("Name").toString() + " File_ID " + filename.get("ID").toString();
+        Error(Mes);
+    }
+    return f;
+} 
+ 
+ private boolean writeSetupHeaders_old(){
         boolean f=false;
         try
         {
