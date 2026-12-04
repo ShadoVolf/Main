@@ -238,7 +238,7 @@ public class programs {
             if (ExistID != null && ExistID.length() > 0){
                 String mes = "Повторная регистрация не выполнена: для установки уже есть запись ID "+ExistID+" IP "+IP+" Программа "+PR_Type;
                 Error(mes);
-                setStatus(ExistID, PR_Typ_Str, IP);
+                setStatus(ExistID, getProgramTypeID(PR_Type), IP);
                 return ExistID;
             }
             
