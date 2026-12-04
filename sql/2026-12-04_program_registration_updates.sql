@@ -4,21 +4,33 @@
 --   JavaSync_New/main_test_local_reg_settings
 -- Дата: 2026-12-04
 --
+-- Скрипт идемпотентный: можно запускать повторно, ошибки не возникнет.
+-- Рекомендуется выполнять по одному оператору за раз.
+--
 -- Состав:
 --   1) Колонка Date_Registration в таблице Program_Options_ID
 --   2) Новый параметр AutoUpdate (отключение автообновления программы)
---   3) (опционально) приведение старых дат Program_Status / ErrorLog
---      к сортируемому формату yyyy-MM-dd HH:mm:ss
+--
+-- Приведение старых дат Program_Status / ErrorLog к сортируемому формату
+-- вынесено в отдельный файл: sql/2026-12-04_normalize_old_dates.sql
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
 -- 1) Колонка с датой регистрации установки в таблице Program_Options_ID.
 --    Колонка заполняется программно при регистрации
 --    (servlets/programs/programs.java: regProgram / regUserProgram).
+--    Добавляется только если еще не существует.
 -- ----------------------------------------------------------------------------
-ALTER TABLE `Program_Options_ID`
-    ADD COLUMN `Date_Registration` VARCHAR(19) NULL DEFAULT NULL
-    COMMENT 'Дата регистрации установки (yyyy-MM-dd HH:mm:ss)';
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'Program_Options_ID'
+                      AND COLUMN_NAME = 'Date_Registration');
+SET @ddl = IF(@col_exists = 0,
+    'ALTER TABLE `Program_Options_ID` ADD COLUMN `Date_Registration` VARCHAR(19) NULL DEFAULT NULL COMMENT ''Дата регистрации установки (yyyy-MM-dd HH:mm:ss)'''
+    , 'SELECT ''Date_Registration already exists''');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ----------------------------------------------------------------------------
 -- 2) Новый параметр AutoUpdate в списке разрешенных параметров программы.
@@ -27,35 +39,22 @@ ALTER TABLE `Program_Options_ID`
 --      0                            - автообновление отключено, программа
 --                                     не проверяет и не скачивает обновления
 --    Клиент читает параметр при старте (JavaSync2.main).
+--    Добавляется только если еще не существует.
 -- ----------------------------------------------------------------------------
-INSERT INTO `Program_Options_Parameters` (`Name`) VALUES ('AutoUpdate');
+INSERT INTO `Program_Options_Parameters` (`Name`)
+SELECT 'AutoUpdate'
+ WHERE NOT EXISTS (SELECT 1 FROM `Program_Options_Parameters` WHERE `Name` = 'AutoUpdate');
 
--- Значение по умолчанию для всех уже зарегистрированных программ (1 = включено).
--- Чтобы отключить автообновление у конкретной установки, установите Value = '0'.
+-- Значение по умолчанию '1' для всех зарегистрированных программ,
+-- у которых этот параметр еще не задан. Чтобы отключить автообновление
+-- у конкретной установки, установите Value = '0'.
 INSERT INTO `Program_Options_Service` (`ID`, `Parametr`, `Value`)
-  SELECT t.`ID`, p.`ID`, '1'
-    FROM `Program_Options_ID` t
-    JOIN `Program_Options_Parameters` p ON p.`Name` = 'AutoUpdate';
-
--- ----------------------------------------------------------------------------
--- 3) (опционально) Старые записи имели формат dd.MM.yy hh:mm:ss
---    (например 04.12.26 09:15:00). Новые записи пишутся в формате
---    yyyy-MM-dd HH:mm:ss и сортируются корректно. При необходимости приведите
---    старые записи к новому формату следующими запросами:
--- ----------------------------------------------------------------------------
--- UPDATE `Program_Status`
---    SET `Date` = CONCAT('20', SUBSTRING(`Date`, 7, 2), '-',
---                        SUBSTRING(`Date`, 4, 2), '-',
---                        SUBSTRING(`Date`, 1, 2), ' ',
---                        SUBSTRING(`Date`, 10, 8))
---  WHERE `Date` REGEXP '^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$';
---
--- UPDATE `ErrorLog`
---    SET `Date` = CONCAT('20', SUBSTRING(`Date`, 7, 2), '-',
---                        SUBSTRING(`Date`, 4, 2), '-',
---                        SUBSTRING(`Date`, 1, 2), ' ',
---                        SUBSTRING(`Date`, 10, 8))
---  WHERE `Date` REGEXP '^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$';
+SELECT t.`ID`, p.`ID`, '1'
+  FROM `Program_Options_ID` t
+  JOIN `Program_Options_Parameters` p ON p.`Name` = 'AutoUpdate'
+  LEFT JOIN `Program_Options_Service` s
+         ON s.`ID` = t.`ID` AND s.`Parametr` = p.`ID`
+ WHERE s.`ID` IS NULL;
 
 -- ПРИМЕЧАНИЕ: если в таблице Program_Options_Parameters есть другие обязательные
--- (NOT NULL без DEFAULT) колонки, дополните INSERT из п.2 нужными значениями.
+-- (NOT NULL без DEFAULT) колонки, дополните INSERT нужными значениями.
