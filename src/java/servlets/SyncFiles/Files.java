@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import servlets.service.Servers;
+import servlets.service.SyncLog;
 
 /**
  *
@@ -49,74 +50,127 @@ public class Files {
     }
     public Vector testFiles(Vector data){
         Vector result = new Vector();
+        SyncLog.info("testFiles: получено записей от клиента: " + (data == null ? "null (данные не пришли или повреждены)" : String.valueOf(data.size())));
+        if (data == null) {
+            // Клиент прислал пустой/повреждённый объект - возвращаем пустой результат вместо NPE
+            SyncLog.warn("testFiles: данные равны null, возврат пустого результата");
+            return result;
+        }
         GetElementsArray t = new GetElementsArray("mySql","files");
         int key=0;
+        int idx = 0;
         for (Iterator it = data.iterator(); it.hasNext();) {
-        
-            HashMap datahash=(HashMap)it.next();
-                if ((Boolean)datahash.get("Ready")){
+            idx++;
+            Object item = it.next();
+            if (!(item instanceof HashMap)) {
+                SyncLog.warn("testFiles: запись #" + idx + " имеет неожиданный тип "
+                        + (item == null ? "null" : item.getClass().getName()) + ", пропуск");
+                continue;
+            }
+            HashMap datahash=(HashMap)item;
+
+            // Подробный лог входящих данных по файлу
+            SyncLog.info("testFiles: запись #" + idx
+                    + " File=" + datahash.get("File")
+                    + " ID=" + datahash.get("ID")
+                    + " Size=" + datahash.get("Size")
+                    + " MD5=" + datahash.get("MD5")
+                    + " Ready=" + datahash.get("Ready"));
+
+            // Безопасная обработка поля Ready вместо небезопасного приведения:
+            // (Boolean)null -> NullPointerException (строка 57 исходного кода)
+            Object readyObj = datahash.get("Ready");
+            boolean ready;
+            if (readyObj instanceof Boolean) {
+                ready = ((Boolean) readyObj).booleanValue();
+            } else if (readyObj != null) {
+                ready = Boolean.parseBoolean(readyObj.toString());
+            } else {
+                ready = true; // поле отсутствует у старых версий клиента - считаем файл готовым
+                SyncLog.warn("testFiles: файл " + datahash.get("File")
+                        + " поле 'Ready' отсутствует в данных, считаем Ready=true");
+            }
+
+            if (!ready) {
+                SyncLog.info("testFiles: файл " + datahash.get("File") + " Ready=false, пропуск проверки");
+                continue;
+            }
              HashMap usl = new HashMap();
              usl.put("Sort", "0");
-             usl.put("Name", datahash.get("File").toString());
-             usl.put("Size", datahash.get("Size").toString());
+             usl.put("Name", String.valueOf(datahash.get("File")));
+             usl.put("Size", String.valueOf(datahash.get("Size")));
              programs pr = new programs();
-             String Type=pr.getMachineType(datahash.get("ID").toString());
+             String Type=null;
+             try {
+                 Type=pr.getMachineType(String.valueOf(datahash.get("ID")));
+             } catch (Exception ex) {
+                 SyncLog.severe("testFiles: ошибка получения типа установки для файла "
+                         + datahash.get("File") + " ID=" + datahash.get("ID"), ex);
+             }
+             if (Type == null) {
+                 SyncLog.warn("testFiles: тип установки не определён для файла "
+                         + datahash.get("File") + " ID=" + datahash.get("ID"));
+             }
              usl.put("Machine_Type", Type);
              Vector Fields = new Vector();
              Fields.addElement("Name");
              Fields.addElement("Size");
              Fields.addElement("MD5");
              HashMap dataNew = new HashMap();
-             dataNew.put("FileName",datahash.get("File").toString());
-             dataNew.put("Size", datahash.get("Size").toString());
-             dataNew.put("MD5", datahash.get("MD5").toString());
+             dataNew.put("FileName",String.valueOf(datahash.get("File")));
+             dataNew.put("Size", String.valueOf(datahash.get("Size")));
+             dataNew.put("MD5", String.valueOf(datahash.get("MD5")));
              dataNew.put("New", true);
-             
-             
+
+
             try {
                 Vector temp=t.GetElementsHashMap(usl, Fields, 0, 0);
+                SyncLog.info("testFiles: файл " + datahash.get("File")
+                        + " найдено совпадений по имени/размеру в БД files: " + temp.size());
                 if (temp.size()>0){
-                    
+
                     for (Iterator it1 = temp.iterator(); it1.hasNext();) {
                         HashMap temp1 = (HashMap)it1.next();
                         if (temp1.get("MD5")!=null){
-                            if (temp1.get("MD5").toString().equals(datahash.get("MD5").toString())){
+                            if (temp1.get("MD5").toString().equals(String.valueOf(datahash.get("MD5")))){
                                 dataNew.put("New", false);
                                 key++;
+                                SyncLog.info("testFiles: файл " + datahash.get("File")
+                                        + " MD5 совпадает с серверным (" + temp1.get("MD5")
+                                        + "), файл НЕ новый, повторная запись не требуется");
                                 break;
                             }
                         }
                         else {
                            dataNew.put("New", true);
-                           
+                           SyncLog.info("testFiles: файл " + datahash.get("File")
+                                   + " в БД найден, но MD5 на сервере равен NULL, считается новым");
                         }
                     }
                 }
-              
-              
-                
+
             } catch (SQLException ex) {
                String Mes="Ошибка тестирования файлов (файл) "+datahash.get("File").toString()+" MD5 "+datahash.get("MD5").toString()+" Size "+datahash.get("Size").toString();
+               SyncLog.severe(Mes, ex);
                ErrorSend(Mes);
-               
-           
             }
-     
-           result.addElement(dataNew);  
-                }
-     
+
+           result.addElement(dataNew);
         }
-  
+        SyncLog.info("testFiles: обработка завершена. Записей обработано: " + idx
+                + ", результатов возвращено: " + result.size()
+                + ", файлов с совпадающим MD5 (не новых): " + key);
+
         return result;
     }
-    public boolean UploadCallFiles(Vector data){
+public boolean UploadCallFiles(Vector data){
         boolean f=false;
         if (data.size()>0){
             HashMap datah=(HashMap)data.get(0);
             String ID=datah.get("ID").toString();
             programs pr = new programs();
             String M_ID=pr.getMachineType(ID);
-            
+
             GetElementsArray t = new GetElementsArray("mySql","Machine_Call_Files");
             HashMap usl = new HashMap();
             usl.put("Machine_ID", M_ID);
@@ -139,7 +193,7 @@ public class Files {
                                 usl1.put("Name", data1.get("File").toString());
                                 usl1.put("Machine_ID", M_ID);
                                 ss.update(usl1, sav);
-                                
+
                             }
                         }
                     }
@@ -152,13 +206,13 @@ public class Files {
                       sav.put("Path", data1.get("Path").toString());
                       SaveIntoBase ss=new SaveIntoBase("mySql","Machine_Call_Files");
                       f=ss.insert(sav);
-                  }  
+                  }
                 }
             } catch (SQLException ex) {
                 String Mes="Ошибка обновления файлов каллибровки (файл) ID "+ID;
-               ErrorSend(Mes); 
+               ErrorSend(Mes);
             }
-            
+
           }
         return f;
     }
@@ -174,9 +228,22 @@ public class Files {
                 programs pr = new programs();
                 machine=pr.getMachine(tty.get("ID").toString());
             } catch (SQLException ex) {
-               
+
             }
+             if (machine == null || machine.get("Type") == null) {
+                 SyncLog.severe("testSetupFiles: не определён тип установки для ID="
+                         + tty.get("ID") + ", данные клиента возвращены без проверки");
+                 for (Iterator it = data.iterator(); it.hasNext();) {
+                     HashMap dh=(HashMap)it.next();
+                     dh.put("New", true);
+                     dh.put("Update", false);
+                     result.addElement(dh);
+                 }
+                 return result;
+             }
              String Type=machine.get("Type").toString();
+             SyncLog.info("testSetupFiles: установка ID=" + tty.get("ID") + " тип=" + Type
+                     + " файлов от клиента: " + data.size());
              usl.put("M_Type", Type);
              Vector Fields = new Vector();
              Fields.addElement("FileName");
@@ -187,52 +254,66 @@ public class Files {
               for (Iterator it = data.iterator(); it.hasNext();) {
                     HashMap datahash=(HashMap)it.next();
                     datahash.put("New", true);
-                    datahash.put("Update", false); 
-                if ((Boolean)datahash.get("Ready") & temp.size()>0){
+                    datahash.put("Update", false);
+                Object readyObj = datahash.get("Ready");
+                boolean ready = (readyObj instanceof Boolean) ? ((Boolean)readyObj).booleanValue()
+                        : (readyObj != null ? Boolean.parseBoolean(readyObj.toString()) : true);
+                if (readyObj == null) {
+                    SyncLog.warn("testSetupFiles: файл " + datahash.get("File")
+                            + " поле 'Ready' отсутствует, считаем Ready=true");
+                }
+                SyncLog.info("testSetupFiles: файл " + datahash.get("File")
+                        + " Path=" + datahash.get("Path") + " MD5=" + datahash.get("MD5")
+                        + " Ready=" + ready + " записей в Setup_Machine_Files: " + temp.size());
+                if (ready & temp.size()>0){
                     for (Iterator it1 = temp.iterator(); it1.hasNext();) {
                         HashMap temp1 = (HashMap)it1.next();
                         if (temp1.get("MD5")!=null){
                             if (temp1.get("FileName").toString().equals(datahash.get("File").toString()) & temp1.get("Path").toString().equals(datahash.get("Path").toString())){
                                 datahash.put("New", false);
                                 if (!temp1.get("MD5").toString().equals(datahash.get("MD5").toString())){
-                                 datahash.put("Update", true);   
+                                 datahash.put("Update", true);
                                 }
-                                
+
                                 break;
                             }
                         }
-                       
+
                     }
 
-           
+
                 }
-        result.addElement(datahash);  
+        result.addElement(datahash);
         }
         GetElementsArray t1 = new GetElementsArray("mySql","Setup_Machine_Files_New");
         Vector tempnew=t1.GetElementsHashMap(usl, Fields, 0, 0);
         for (Iterator it = result.iterator(); it.hasNext();) {
                     HashMap datahash=(HashMap)it.next();
-                if ((Boolean)datahash.get("Ready") & tempnew.size()>0){
+                Object readyObj2 = datahash.get("Ready");
+                boolean ready2 = (readyObj2 instanceof Boolean) ? ((Boolean)readyObj2).booleanValue()
+                        : (readyObj2 != null ? Boolean.parseBoolean(readyObj2.toString()) : true);
+                if (ready2 & tempnew.size()>0){
                     for (Iterator it1 = tempnew.iterator(); it1.hasNext();) {
                         HashMap tempnew1 = (HashMap)it1.next();
                             if (tempnew1.get("FileName").toString().equals(datahash.get("File").toString()) & tempnew1.get("Path").toString().equals(datahash.get("Path").toString()) &tempnew1.get("MD5").toString().equals(datahash.get("MD5").toString())){
                                 datahash.put("New", false);
-                                datahash.put("Update",false);                                 
+                                datahash.put("Update",false);
                                 break;
-                            }                                             
+                            }
                     }
 
-           
-                } 
+
+                }
         }
-             
+
              } catch (SQLException ex) {
                String Mes="Ошибка тестирования  установочных файлов установка "+tty.get("ID").toString();
+               SyncLog.severe(Mes, ex);
                ErrorSend(Mes);
-               
-           
+
+
             }
-       
+
         }
         return result;
     }
@@ -247,7 +328,7 @@ public class Files {
         if (temp.size()>0){
             result=(HashMap)temp.get(0);
         }
-      
+
         return result;
     }
   public boolean Write_Setup_Files(Vector Data){
@@ -260,10 +341,10 @@ public class Files {
               programs pr = new programs();
               machine =pr.getMachine(temp.get("ID").toString());
           } catch (SQLException ex) {
-           ErrorSend("Ошибка получения типа установки files/write_setup_files ID "+temp.get("ID").toString());   
+           ErrorSend("Ошибка получения типа установки files/write_setup_files ID "+temp.get("ID").toString());
           }
          Type=machine.get("Type").toString();
-      
+
         for (Iterator it = Data.iterator(); it.hasNext();) {
             HashMap Data1 = (HashMap)it.next();
             if ((Boolean)Data1.get("New")||(Boolean)Data1.get("Update")){
@@ -278,7 +359,7 @@ public class Files {
             sav.put("Status", "1");
             }
             else {
-             sav.put("Status", "2");   
+             sav.put("Status", "2");
             }
             sav.put("Command", "2");
             sav.put("Date",ServerDate.get() );
@@ -292,10 +373,10 @@ public class Files {
               }
             }
         }
-        
+
       }
       return f;
-  } 
+  }
   public boolean Sync_Setup_Files(){
       boolean f;
       HashMap usl = new HashMap();
@@ -357,21 +438,21 @@ public class Files {
               usl2.put("`Setup_Machine_Files`.`M_Type`", data1.get("M_Type").toString());
               usl2.put("`Setup_Machine_Files_New`.`ID`", data1.get("ID").toString());
               tt.update(FF,"Setup_Machine_Files_New" , "Setup_Machine_Files", usl2);
-              
+
               HashMap usl3= new HashMap();
               usl3.put("FileName", data1.get("FileName").toString());
               usl3.put("M_Type", data1.get("M_Type").toString());
               tt1.update(usl3, data_Up,base);
           }
-          tt.delete("Command", "3");    
+          tt.delete("Command", "3");
             f=true;
             base.close();
         } catch (SQLException ex) {
-           f=false; 
-           
+           f=false;
+
         }
-    
-       
+
+
       return f;
   }
  public String WriteToDisk(String FileName,String Path,byte[] File) throws FileNotFoundException, IOException{
@@ -394,7 +475,7 @@ public class Files {
              }
              i++;
          }
-         
+
      }
      else {
          Name=FileName;
@@ -403,23 +484,34 @@ public class Files {
      t.write(File);
      t.flush();
      t.close();
-     
+
      return Name;
- }   
+ }
  public void DeleteFromDisk (String FileName, String Path){
     deleteFileMask(FileName,Path);
  }
  /**
   * записывает файлы в БД
   * @param data - Данные
-  * @return 
+  * @return
   */
  public HashMap WriteToDBSyncFiles(HashMap data){
      boolean f=false;
      HashMap result = new HashMap();
+     try {
+         SyncLog.info("WriteToDBSyncFiles: начало обработки файла " + (data==null?"null":data.get("FileName"))
+                 + " ID=" + (data==null?"null":data.get("ID"))
+                 + " Size=" + (data==null?"null":data.get("Size"))
+                 + " MD5=" + (data==null?"null":data.get("MD5")));
      String FileName=data.get("FileName").toString();
      String ReportFileName=null;
      byte [] File=(byte[])data.get("File");
+     if (File == null) {
+         SyncLog.severe("WriteToDBSyncFiles: поле 'File' (содержимое файла) равно null для файла "
+                 + FileName + ", запись невозможна");
+         result.put("Status", "False");
+         return result;
+     }
      byte [] Report_File=null;
      if (data.containsKey("ReportFile")){
          Report_File = (byte[])data.get("ReportFile");
@@ -429,35 +521,41 @@ public class Files {
      String Path = NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_DIRECTORY").toString();
      programs pr = new programs();
      HashMap options = pr.LoadProgramOptions(data.get("ID").toString());
+     if (options == null || options.get("ServerFileDirectory") == null) {
+         SyncLog.severe("WriteToDBSyncFiles: не определена папка ServerFileDirectory для установки ID="
+                 + data.get("ID") + " файл " + FileName);
+         result.put("Status", "False");
+         return result;
+     }
      String folder=options.get("ServerFileDirectory").toString();
      Path=Path+"\\"+folder;
-     
+
      File folder1 = new File(Path);
-    
+
      if (!folder1.exists()){
          folder1.mkdirs();
      }
         try {
-            
-              String ServerName=WriteToDisk(FileName,Path,File); 
-              String ReportServerName=null; 
+
+              String ServerName=WriteToDisk(FileName,Path,File);
+              String ReportServerName=null;
               if (data.containsKey("ReportFile")){ //Если есть в отправке файл RPT записываем его на диск
-                  ReportServerName = WriteToDisk(ReportFileName,Path,Report_File); 
+                  ReportServerName = WriteToDisk(ReportFileName,Path,Report_File);
               }
                HashMap sav = new HashMap();
-              
+
                String Type=pr.getMachineType(data.get("ID").toString());
                //Добавление файла в архив сервера
                CompressFile z= new CompressFile(Path,NPK2ServerConstants.get_SERVER_DIRECTORY().get("SYNC_FILES_ACHIVE_DIRECTORY").toString()+"\\"+folder,Type,folder);
                boolean f2=z.addFileToZip(ServerName);
-               
-               
+
+
                sav.put("Name", ServerName);
                sav.put("Size", data.get("Size").toString());
                sav.put("ProgramID", data.get("ID").toString());
                sav.put("Time", ServerDate.get());
                sav.put("Complete", "1");
-               sav.put("MD5",data.get("MD5").toString());  
+               sav.put("MD5",data.get("MD5").toString());
                GetElementByID tt = new GetElementByID("mySql","Program_Options_ID");
                String serial=tt.get(data.get("ID").toString(), "Serial", "ID");
                String IP=tt.get(data.get("ID").toString(), "IP", "ID");
@@ -496,40 +594,40 @@ public class Files {
                log.put("Message", "Файл добавлен в БД "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
                ll.Log(log);
                log.put("FROM", serial+"@npk2.morion");
-               ll.LogMail(log); 
+               ll.LogMail(log);
                if (isInDB(Filename)){
                 System.gc();
                deleteFileMask(ServerName,Path);
                log.put("Message", "Файл удален с диска "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
                }
                ll.Log(log);
-                 
+
                }
                else {
                    f=false;
-                    
+
                }
                }else {
                    f=false;
                }
-               
+
+        }
         }
         catch (Exception ex) {
             String Mes="Ошибка записи файла на диск File"+data.get("FileName").toString()+" MD5 "+data.get("MD5").toString()+" Size "+data.get("Size").toString()+" ID программы "+data.get("ID").toString();
+               SyncLog.severe(Mes, ex);
                ErrorSend(Mes);
            if (f){
                result.put("Status", "True");
-               
-           }   
+           }
            else {
                result.put("Status", "False");
            }
-                 
         }
-          
+        SyncLog.info("WriteToDBSyncFiles: файл " + (data==null?"null":data.get("FileName"))
+                + " результат: Status=" + result.get("Status"));
         return result;
- }
-       public  boolean  deleteFileMask(String fileName,String path){
+ }       public  boolean  deleteFileMask(String fileName,String path){
           boolean f1= false;
          String mask=getMask(fileName);
          File f = new File(path);
@@ -540,10 +638,10 @@ public class Files {
                 try {
                     Thread.sleep(5000);
                 } catch (InterruptedException ex) {
-                   
+
                 }
             }
-                    
+
             g.delete();
         }
         File f2= new File(path+"\\" + fileName);
@@ -551,8 +649,8 @@ public class Files {
         f1=true;
         }
         return f1;
-          
-    } 
+
+    }
   public  String getMask(String fileName){
       int k=0;
       String name;
@@ -563,16 +661,18 @@ public class Files {
             }
       }
        name=fileName.substring(0, k);
-       
-       
+
+
       return name;
    }
-  
+
   public HashMap CopyToDB(HashMap FileName, String ID,String ServerName){
       HashMap result= new HashMap();
       boolean f =false;
       programs pr = new programs();
       String Type=pr.getMachineType(ID);
+      SyncLog.info("CopyToDB: файл " + FileName.get("Name") + " File_ID(MD5)=" + FileName.get("MD5")
+              + " ID программы=" + ID + " тип установки=" + Type);
       GetElementByID t= new GetElementByID("mySql","machines");
       String MType;
       WriteDataFiles g3;
@@ -580,7 +680,7 @@ public class Files {
             MType = t.get(Type,"Type", "ID");
             switch (MType) {
                 case ("Saunders"):
-                   MdbWrite g= new MdbWrite(FileName,ID,ServerName); 
+                   MdbWrite g= new MdbWrite(FileName,ID,ServerName);
                    f=g.copyDBSaunders();
                    result.put("Status", "True");
                    break;
@@ -597,53 +697,54 @@ public class Files {
                 case ("ALPHA-N3"):
                     g3= new CSVWrite(FileName, ID);
                     f= g3.Copy();
-                    result.putAll(g3.getFileInf()); 
+                    result.putAll(g3.getFileInf());
                   break;
                 case ("W5250"):
                     g3= new MDB_NA_Write(FileName, ID);
                     f= g3.Copy();
-                    result.putAll(g3.getFileInf()); 
+                    result.putAll(g3.getFileInf());
                     break;
                   case ("KH2200"):
                     g3= new KH2200_Data_Write(FileName, ID);
                     f= g3.Copy();
-                    result.putAll(g3.getFileInf()); 
-                    break;   
+                    result.putAll(g3.getFileInf());
+                    break;
                 default:
                     f = false;
                     ErrorSend("Нераспознан тип измерительной установки " +FileName.get("Name").toString()+" ID программы "+ID);
-                   break; 
+                   break;
             }
-           
-        } catch (SQLException ex) {
+
+        } catch (Exception ex) {
          String Mes="Ошибка записи файла в таблицу Files БД"+FileName.get("Name").toString()+" MD5 "+FileName.get("MD5").toString()+" Size "+FileName.get("Size").toString()+" ID программы "+ID;
+               SyncLog.severe(Mes, ex);
                ErrorSend(Mes);
-               
+
         }
       if (f){
           result.put("Status", "True");
       }
       else {
-        result.put("Status", "False");  
+        result.put("Status", "False");
       }
-      
+
       return result;
   }
   public boolean isInDB(HashMap FileName){
       boolean f=false;
       GetElementByID t1= new GetElementByID("mySql","files");
-     
+
       GetElementByID t = new GetElementByID("mySql","saunders");
         try {
            String ID= t1.get(FileName.get("MD5").toString(), "ID", "MD5");
             t.get(ID,"Size", "File_ID");
             f=true;
         } catch (SQLException ex) {
-            
+
         }
       return f;
   }
-  
+
   public HashMap GetMD5String(String pathToFile)
 {
     HashMap dat = new HashMap();
@@ -651,7 +752,7 @@ public class Files {
     {
         File f = new File(pathToFile);
         if (f.exists())
-        { 
+        {
             dat.put("Size", String.valueOf(f.length()));
             MessageDigest digest = MessageDigest.getInstance("MD5");
             InputStream is = new FileInputStream(f);
@@ -666,11 +767,11 @@ public class Files {
             dat.put("MD5",bigInt.toString(16));
             is.close();
         }
-       
+
     }
     catch (NoSuchAlgorithmException | IOException e)
     {
-        
+
     }
     return dat;
    }
@@ -683,7 +784,7 @@ public class Files {
     public HashMap getTableHeaders(String TableName, String machine_Type_ID){
        HashMap result= new HashMap();
         try {
-            
+
             GetElementsArray t = new GetElementsArray("mySql","MS_Table_Headers");
             HashMap usl = new HashMap();
             usl.put("TableName", TableName);
@@ -691,13 +792,13 @@ public class Files {
             usl.put("Sort", "ID");
             ArrayList tem=t.GetArray(usl, null, 0, 0);
             result=Utils.Utility.ArrayList_To_HashMap(tem, "ID");
-            
+
         } catch (SQLException ex) {
             ErrorSend("Ошибка получения полей файла данных для установки типа "+machine_Type_ID+" Таблица "+TableName);
             Logger.getLogger(WriteDataFiles.class.getName()).log(Level.SEVERE, null, ex);
-            
+
         }
-       return result; 
+       return result;
     }
   /**
    * Вовращает записанный файл в формате XLS
@@ -727,75 +828,75 @@ public class Files {
                     HashMap temp = (HashMap)keys_hash.get(key_);
                     keys_remove.add(temp.get("Out_Fields").toString());
                 }
-          
-                
+
+
                 if (tableName.equals("final_plating")){
                     HashMap temp = (HashMap)FileData.get(0);
                      result.put("MSK", temp.get("MSK").toString());
-                     result.put("MeasureType", temp.get("Measure_Type").toString()); 
+                     result.put("MeasureType", temp.get("Measure_Type").toString());
                      result.put("MeasureTypeName", getMeasureTypeName(temp.get("Measure_Type").toString()));
                      //Key_remove = new String[]{"ID","PH","Fs","L1","File_ID","Machine_Type","Machine","MSK","FileName","FileSize","MD5","Mesure_Type","Measure_ID"};
-                } 
+                }
                 else if(tableName.equals("transat")){
                     //Key_remove = new String[]{"ID","TYPE","TIME","TEMP","PHI","NUMFITED","NUMMEAS","CLSTATUS","ACL_PF","SERNAME","SERNUM","C0M_PF","C1M_PF","CPM_PF","CP2M_PF","CSM_PF","TABLEIDX","LASTMEAS","MEASTIME","FileName","Size","Machine","File_ID","MD5","M_Type"};
                 }
                 else if (tableName.equals("kh7700")){
-                  // Key_remove = new String[]{"ID","FileName","FileSize","File_ID","Machine","File_MD5","M_Type","SSCAN_FS1","SSCAN_FS2","SSCAN_FS3","SSCAN_FS4","SSCAN_FS5","SSCAN_RS1","SSCAN_RS2","SSCAN_RS3","SSCAN_RS4","SSCAN_RS5"}; 
+                  // Key_remove = new String[]{"ID","FileName","FileSize","File_ID","Machine","File_MD5","M_Type","SSCAN_FS1","SSCAN_FS2","SSCAN_FS3","SSCAN_FS4","SSCAN_FS5","SSCAN_RS1","SSCAN_RS2","SSCAN_RS3","SSCAN_RS4","SSCAN_RS5"};
                 }
                 else if (tableName.equals("crystal data")){
-                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"}; 
+                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"};
                 }
                 else if (tableName.equals("setup data")){
-                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"}; 
+                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"};
                 }
                 else if (tableName.equals("configuration data")){
-                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"}; 
+                   //Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"};
                 }
                 else if (tableName.equals("post process data")){
-                  // Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"}; 
+                  // Key_remove = new String[]{"RecordID","Name","Size","File_ID","Machine","MD5","M_Type"};
                 }
                     for (Object tableRow:FileData) //Формируем данные
                     {
-                       HashMap row = (HashMap)tableRow;    
+                       HashMap row = (HashMap)tableRow;
                        LinkedHashMap row_ = Utility.removeHashKeysWhiteList(row, keys_remove);
                        out.add(row_);
                     }
                     result.put(tableName, out); // Добавляем данные по имени таблицы
-                     
+
             }
-            
+
         } catch (SQLException ex) {
             Logger.getLogger(Files.class.getName()).log(Level.SEVERE, null, ex);
         }
 
-     
+
      return result;
   }
  /**
   * получает имя типа замера
   * @param MeasureType
-  * @return 
+  * @return
   */
    private String getMeasureTypeName(String MeasureType){
         String result =null;
         //Определяем тип замера
            GetElementsArray my_read = new GetElementsArray("mySql","final_plating_measure_type");
            HashMap usl = new HashMap();
-           usl.put("ID", MeasureType); 
+           usl.put("ID", MeasureType);
            ArrayList measure_list;
            try {
                measure_list = my_read.GetArray(usl, null, 0, 0);
                HashMap temp = (HashMap)measure_list.get(0);
                result =  temp.get("Name").toString();
            } catch (SQLException ex) {
-               
-           } 
+
+           }
         return result;
     }
   /**
    * Получает список таблиц с записанныеми данными с указанной установки
    * @param Type_Name
-   * @return 
+   * @return
    */
   private ArrayList getWritedTables(String Type_Name){
       ArrayList result = new ArrayList();
@@ -809,12 +910,12 @@ public class Files {
             {
                 HashMap temp =(HashMap)temp_res.get(0);
                 result = SplitString.StrToArray(temp.get("Tables").toString(), ",");
-                
+
             }
         } catch (SQLException ex) {
             Logger.getLogger(Files.class.getName()).log(Level.SEVERE, null, ex);
         }
-      
+
       return result;
   }
   /**
@@ -824,7 +925,7 @@ public class Files {
    * @param ProgramID  - Номер ИД программы
    */
     public  void dbWrite(HashMap filename,HashMap machine, String ProgramID){
-              
+
         try {
             Admin.DB.Write.SaveIntoBase t = new Admin.DB.Write.SaveIntoBase("mySql","saunders");
             HashMap sav= new HashMap();
@@ -834,7 +935,7 @@ public class Files {
             sav.put("File_ID", filename.get("ID").toString());
             sav.put("Date", ServerDate.get());
             t.insert(sav);
-            
+
             Admin.DB.Write.SaveIntoBase t1 = new Admin.DB.Write.SaveIntoBase("mySql","files");
             HashMap usl= new HashMap();
             usl.put("ID", filename.get("ID").toString());
@@ -844,24 +945,24 @@ public class Files {
         } catch (SQLException ex) {
          String Mes="Ошибка записи информации о файле в талицу saunders путь "+ filename.get("Path").toString()+" файл "+filename.get("Name").toString()+" установка "+ProgramID+" тип установки "+machine.get("Name").toString()+" File_ID "+filename.get("ID").toString();
            ErrorSend(Mes);
-          
-            
-        }   
-       
-       
+
+
+        }
+
+
    }
     public boolean isNeedUpdateRunFile(HashMap data){
         boolean f= true;
         String MD5=data.get("MD5").toString();
         String Name=data.get("Name").toString();
         String M_ID=data.get("M_ID").toString();
-        
+
        GetElementByID t= new GetElementByID("mySql","Run_files");
         try {
             HashMap usl = new HashMap();
             usl.put("M_ID", M_ID);
             usl.put("Name", Name);
-            
+
             String temp=t.get(usl, "MD5");
             if (temp!=null){
                 f = !temp.equals(MD5);
@@ -873,7 +974,7 @@ public class Files {
             addRun_File(data);
             f=true;
         }
-        
+
         return f;
     }
     private String GetRunFileID(HashMap data){
@@ -886,7 +987,7 @@ public class Files {
             result=t.get(usl, "ID");
         } catch (SQLException ex) {
             String Mes="Ошибка получения ID Run FIle Установка "+data.get("M_ID").toString()+" Имя файла "+data.get("Name").toString();
-          ErrorSend(Mes);  
+          ErrorSend(Mes);
         }
         return result;
     }
@@ -919,18 +1020,18 @@ public class Files {
                   data.put("Size", file.get("Size").toString());
                   WriteRunsFiles wr = null;
                   if (MType.equals("1")){
-                       wr = new WriteRunsW2200(data,ID,NPK2ServerConstants.W2200Tables); 
+                       wr = new WriteRunsW2200(data,ID,NPK2ServerConstants.W2200Tables);
                   }
                   else if (MType.equals("2")){
-                      wr = new WriteRunsTTS100(data,ID,NPK2ServerConstants.TTS100Tables);  
+                      wr = new WriteRunsTTS100(data,ID,NPK2ServerConstants.TTS100Tables);
                   }
                   if (wr!=null){
                   f=wr.Copy();
                   if (f){
                       DeleteFromDisk(ServerName,Path);
                   }
-                  } 
- 
+                  }
+
         } catch (IOException ex) {
             String Mes="Ошибка записи на диск темп файла "+file.get("Name").toString()+" Путь "+Path;
             ErrorSend(Mes);
@@ -948,8 +1049,8 @@ public class Files {
         } catch (SQLException ex) {
             String Mes="Ошибка записи информации о файле в талицу RunFiles установка № " +data.get("M_ID").toString();
             ErrorSend(Mes);
-         
-            
+
+
         }
         return f;
     }

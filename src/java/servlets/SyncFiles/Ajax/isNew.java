@@ -16,6 +16,7 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import servlets.SyncFiles.Files;
+import servlets.service.SyncLog;
 
 /**
  *
@@ -34,25 +35,65 @@ public class isNew extends HttpServlet {
      */
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+         ObjectInputStream inputFromApplet = null;
          try {
-			response.setContentType("application/x-java-serialized-object");	
-			InputStream in = request.getInputStream();
-			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
-			Vector echo =  (Vector)inputFromApplet.readObject();  
+                        SyncLog.info("isNew: запрос от клиента " + request.getRemoteAddr()
+                                + ":" + request.getRemotePort()
+                                + ", Content-Type=" + request.getContentType()
+                                + ", Content-Length=" + request.getContentLength());
+                        response.setContentType("application/x-java-serialized-object");
+                        InputStream in = request.getInputStream();
+                        inputFromApplet = new ObjectInputStream(in);
+                        Object obj = inputFromApplet.readObject();
+                        Vector echo = (Vector) obj;
+                        SyncLog.info("isNew: принято объектов для проверки: "
+                                + (echo == null ? "null" : String.valueOf(echo.size())));
                         Files ff = new Files();
                         Vector t=ff.testFiles(echo);
                         OutputStream outstr = response.getOutputStream();
-			ObjectOutputStream oos = new ObjectOutputStream(outstr);
-			oos.writeObject(t);
-			oos.flush();
-			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
+                        ObjectOutputStream oos = new ObjectOutputStream(outstr);
+                        oos.writeObject(t);
+                        oos.flush();
+                        oos.close();
+                        SyncLog.info("isNew: ответ клиенту отправлен, записей в ответе: " + t.size());
+
+                } catch (ClassCastException e) {
+                    // Клиент прислал объект неожиданной структуры - отвечаем 400 вместо 500/NPE
+                    SyncLog.severe("isNew: клиент прислал данные неожиданной структуры ("
+                            + e.getMessage() + "), запрос отклонён", e);
+                    writeError(request, response, 400, "Bad request data");
+                } catch (IOException e) {
+                    // Обрыв соединения/повреждённый поток - пишем в лог, не роняем сервлет
+                    SyncLog.severe("isNew: IO ошибка при обмене с клиентом "
+                            + request.getRemoteAddr() + ": " + e, e);
+                } catch (ClassNotFoundException e) {
+                    SyncLog.severe("isNew: не удалось десериализовать данные клиента (класс не найден): "
+                            + e, e);
+                    writeError(request, response, 400, "Cannot deserialize request");
+                } catch (Throwable e) {
+                    // Любая непредвиденная ошибка логируется и преобразуется в корректный HTTP-ответ,
+                    // чтобы на клиенте был понятный код ошибки вместо голого 500 без деталей
+                    SyncLog.severe("isNew: необработанная ошибка сервера при проверке файлов: " + e, e);
+                    writeError(request, response, 500, "Internal server error");
+                }
+         finally {
+             if (inputFromApplet != null) {
+                 try { inputFromApplet.close(); } catch (IOException ignore) {}
+             }
         }
-         finally {            
-            
+    }
+
+    /** Отправляет клиенту короткий текстовый ответ с HTTP-кодом ошибки. */
+    private void writeError(HttpServletRequest request, HttpServletResponse response,
+            int code, String message) {
+        try {
+            if (!response.isCommitted()) {
+                response.reset();
+                response.setContentType("text/plain; charset=UTF-8");
+                response.sendError(code, message);
+            }
+        } catch (Exception ex) {
+            SyncLog.warn("isNew: не удалось отправить клиенту ошибку '" + message + "': " + ex);
         }
     }
 
