@@ -9,7 +9,8 @@
 --
 -- Состав:
 --   1) Колонка Date_Registration в таблице Program_Options_ID
---   2) Новый параметр AutoUpdate (отключение автообновления программы)
+--   2) Параметр AutoUpdate (отключение автообновления программы)
+--   3) Параметр Timing_ON (вкл/откл таймингов [TIMING] в консоли клиента)
 --
 -- Приведение старых дат Program_Status / ErrorLog к сортируемому формату
 -- вынесено в отдельный файл: sql/2026-12-04_normalize_old_dates.sql
@@ -33,7 +34,7 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 -- ----------------------------------------------------------------------------
--- 2) Новый параметр AutoUpdate в списке разрешенных параметров программы.
+-- 2) Параметр AutoUpdate в списке разрешенных параметров программы.
 --    Значение:
 --      1 (или отсутствие параметра) - автообновление включено (текущее поведение)
 --      0                            - автообновление отключено, программа
@@ -56,5 +57,27 @@ SELECT t.`ID`, p.`ID`, '1'
          ON s.`ID` = t.`ID` AND s.`Parametr` = p.`ID`
  WHERE s.`ID` IS NULL;
 
+-- ----------------------------------------------------------------------------
+-- 3) Параметр Timing_ON - включение/отключение таймингов [TIMING] в консоли
+--    клиента. Значение:
+--      1 (по умолчанию) - тайминги выводятся
+--      0                - тайминги не выводятся
+--    Клиент читает параметр при старте; начальное значение до загрузки опций
+--    берется из локального файла RegSettings.json.
+-- ----------------------------------------------------------------------------
+INSERT INTO `Program_Options_Parameters` (`Name`)
+SELECT 'Timing_ON'
+ WHERE NOT EXISTS (SELECT 1 FROM `Program_Options_Parameters` WHERE `Name` = 'Timing_ON');
+
+-- Значение по умолчанию '1' для всех зарегистрированных программ,
+-- у которых этот параметр еще не задан.
+INSERT INTO `Program_Options_Service` (`ID`, `Parametr`, `Value`)
+SELECT t.`ID`, p.`ID`, '1'
+  FROM `Program_Options_ID` t
+  JOIN `Program_Options_Parameters` p ON p.`Name` = 'Timing_ON'
+  LEFT JOIN `Program_Options_Service` s
+         ON s.`ID` = t.`ID` AND s.`Parametr` = p.`ID`
+ WHERE s.`ID` IS NULL;
+
 -- ПРИМЕЧАНИЕ: если в таблице Program_Options_Parameters есть другие обязательные
--- (NOT NULL без DEFAULT) колонки, дополните INSERT нужными значениями.
+-- (NOT NULL без DEFAULT) колонки, дополните INSERT-ы нужными значениями.
