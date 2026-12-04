@@ -23,13 +23,12 @@ public class LogError {
     public  boolean ErrorLog(String Mes){
         boolean t= false;
          HashMap temp= new HashMap();
-       Date currentDate = new Date();
        Admin.Servers.Servers s = new Admin.Servers.Servers();
        String ID=String.valueOf(s.getServerID());
        String IP=s.getIPLocal();
        temp.put("ID", ID);
        temp.put("IP", IP);
-       temp.put("Date", currentDate.toString());
+       temp.put("Date", ServerDate.get());
        temp.put("Message", Mes);
        temp.put("Type", "Application Server");
        t=ErrorLog(temp);

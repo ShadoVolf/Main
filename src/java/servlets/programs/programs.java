@@ -123,6 +123,19 @@ public class programs {
         String IP=data.get("IP").toString();
         String PR_Type=data.get("Type").toString();
         
+        //Проверка по IP и типу установки: если для этой установки уже есть запись
+        //и IP совпадает - повторную регистрацию не выполняем
+        HashMap exist_check = new HashMap();
+        exist_check.put("IP", IP);
+        exist_check.put("Type", PR_Type);
+        String ExistID = getProgramID(exist_check);
+        if (ExistID != null && ExistID.length() > 0){
+            String mes = "Повторная регистрация не выполнена: для установки уже есть запись ID "+ExistID+" IP "+IP+" Программа "+PR_Type+" Серийный номер установки "+Serial;
+            Error(mes);
+            setStatus(ExistID, getProgramTypeID(PR_Type), IP);
+            return ExistID;
+        }
+        
          String mes1="Начало регистрации программы IP"+IP+"Программа "+PR_Type+"Серийный номер установки "+Serial;
             Error(mes1);  
         GetElementByID t = new GetElementByID("mySql","machines");
@@ -143,6 +156,7 @@ public class programs {
                 sav.put("IP", IP);
                 sav.put("Serial", Serial);
                 sav.put("Machine_Type", Type);
+                sav.put("Date_Registration", ServerDate.getDate("yyyy-MM-dd HH:mm:ss"));
                 GetElementByID tt = new GetElementByID("mySql","machines");
                 String M_Type=tt.get(Serial,"M_Type", "Serial_N");
                 boolean good=s.insert(sav);
@@ -179,6 +193,7 @@ public class programs {
                 sav.put("IP", IP);
                 sav.put("Serial", Serial);
                 sav.put("Machine_Type", 0);
+                sav.put("Date_Registration", ServerDate.getDate("yyyy-MM-dd HH:mm:ss"));
                 boolean good = false;
             try {
                 good = s.insert(sav);
@@ -190,8 +205,14 @@ public class programs {
                Error(mes); 
                 }
                 else {
+                  HashMap d = new HashMap();
+                  d.put("IP", IP);
+                  d.put("Type",PR_Type);
+                  d.put("Serial",Serial);
+                  ID=getProgramID(d);
                   setStatus(ID,getProgramTypeID(PR_Type),IP);  
                   String mes2="Завершена регистрации программы IP"+IP+"Программа "+PR_Type+"Серийный номер установки "+Serial+"ID программы "+ID;
+                  Error(mes2);
                 }
         }
         return ID;
@@ -208,6 +229,19 @@ public class programs {
             String IP=data.get("IP").toString();
             String PR_Type=data.get("Type").toString();
             
+            //Проверка по IP и типу установки: если для этой установки уже есть запись
+            //и IP совпадает - повторную регистрацию не выполняем
+            HashMap exist_check = new HashMap();
+            exist_check.put("IP", IP);
+            exist_check.put("Type", PR_Type);
+            String ExistID = getProgramID(exist_check);
+            if (ExistID != null && ExistID.length() > 0){
+                String mes = "Повторная регистрация не выполнена: для установки уже есть запись ID "+ExistID+" IP "+IP+" Программа "+PR_Type;
+                Error(mes);
+                setStatus(ExistID, PR_Typ_Str, IP);
+                return ExistID;
+            }
+            
             String mes1="Начало регистрации программы IP"+IP+"Программа "+PR_Type;
             Error(mes1);
             GetElementByID t1= new GetElementByID("mySql","programs_type");
@@ -217,6 +251,7 @@ public class programs {
             sav.put("Type", PR_Typ_Str);
             sav.put("IP", IP);
             sav.put("Serial", "User");
+            sav.put("Date_Registration", ServerDate.getDate("yyyy-MM-dd HH:mm:ss"));
             boolean good=s.insert(sav);
             if (!good){
                 String mes="Не удалось зарегистрировать программу №"+" IP "+IP+"Программа "+PR_Type;
@@ -427,7 +462,13 @@ public class programs {
                  t.insert(data);
             }
             f=true;
-            setMachine_User_IP(Type, IP);
+            //Обновляем IP адрес в таблице machines по ID установки из Program_Options_ID.
+            //Ранее сюда передавался ID типа программы, из-за чего IP_Real обновлялся не у той установки
+            GetElementByID tpo = new GetElementByID("mySql","Program_Options_ID");
+            String Machine_ID = tpo.get(ID, "Machine_Type", "ID");
+            if (Machine_ID != null && Machine_ID.length() > 0 && !Machine_ID.equals("0")){
+                setMachine_User_IP(Machine_ID, IP);
+            }
         } 
         catch (SQLException ex) {
           String mes="Ошибка обновления статуса программы ID"+ID+"Программа "+Type+"IP  "+IP+" вызвано programs/setStatus";
@@ -462,9 +503,9 @@ public class programs {
             if (!temp_hash.isEmpty())
             {
                 IP = temp_hash.get("IP").toString();
-                if (temp_hash.containsKey("Serail")) {
-                    if (temp_hash.get("Serail")!=null){
-                        Serial = temp_hash.get("Serail").toString();
+                if (temp_hash.containsKey("Serial")) {
+                    if (temp_hash.get("Serial")!=null){
+                        Serial = temp_hash.get("Serial").toString();
                     }
                     else {
                         Serial = "-------";

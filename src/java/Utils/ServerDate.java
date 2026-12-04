@@ -19,11 +19,15 @@ import java.util.Date;
 public class ServerDate {
     public static String get(String format){
         Date crd = new Date();
-        SimpleDateFormat sdf = new SimpleDateFormat();
+        SimpleDateFormat sdf = new SimpleDateFormat(format);
         return sdf.format(crd);
     }
+    /**
+     * Сортируемый формат даты yyyy-MM-dd HH:mm:ss - используется в таблицах
+     * Program_Status и ErrorLog для корректной сортировки по дате
+     */
     public static String get(){
-        return get("dd.MM.yy hh:mm:ss");
+        return get("yyyy-MM-dd HH:mm:ss");
     }
     /**
      * Возвращает дату в заданном формате Java 1.8
