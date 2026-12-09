@@ -1,2 +1,5 @@
 *.class
 *.class
+/build
+Main.rar
+/dist
