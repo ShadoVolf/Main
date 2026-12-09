@@ -146,7 +146,7 @@ public class Data {
         if((Options.get("cap").toString().equals("1")) & (cp1>0 || Cn1>0)){
             row2=row2+"-П";
             }
-        if(Options.get("Garmonica").toString().equals("1")){                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
+        if(Options.get("Garmonica").toString().equals("1")){                                                                                                   
                 row2=row2+"/"+garmonica;
             }
        if (Options.get("Всеклиматические")!=null){
@@ -273,38 +273,46 @@ public class Data {
     return result;
  } 
 /**
- * Преобразует данные поля текстМаркировки для фильтра ФП2Р1-731
- * @param freqkod
- * @return 
+ * Нормализация кодового обозначения для фильтров ФП2Р1-731 (РК731).
+ * Обозначение может быть записано в БД в произвольной форме: со скобками и без,
+ * с любым разделителем кодов (запятая, точка с запятой, точка, пробел):
+ * (7, 13), 7, 13, 7;13, 7.13, 7. 13, [7 13].
+ * В скрипт маркировки обозначение всегда выводится в едином виде: 7, 13 —
+ * коды через запятую с пробелом, без скобок.
+ * @param freqkod кодовое обозначение из БД (поле «текстМаркировки» либо «примечания»)
+ * @return нормализованное обозначение для скрипта маркировки
  */
-private String FreqKodFormat(String freqkod){
-        String fkf = null;
-        String temp;
-        if (freqkod.substring(0, 1).equals("(")){
-            temp=freqkod.substring(1);
-            if (temp.substring(temp.length()-1, temp.length()).equals(")")){
-                temp=temp.substring(0,temp.length()-1);
-                  
-                      
-                      
-                  }
-            }
-        else {
-            temp=freqkod;
+static String FreqKodFormat(String freqkod){
+    if (freqkod==null){
+        return "";
+    }
+    String temp=freqkod.trim();
+    // Снимаем круглые и квадратные скобки по краям записи
+    if (temp.startsWith("(")||temp.startsWith("[")){
+        temp=temp.substring(1);
+    }
+    if (temp.endsWith(")")||temp.endsWith("]")){
+        temp=temp.substring(0, temp.length()-1);
+    }
+    temp=temp.trim();
+    // Разбиваем запись на коды по любому разделителю: , ; . и пробельные символы
+    String[] parts=temp.split("[,;.\\s]+");
+    ArrayList<String> codes=new ArrayList<>();
+    for (String part:parts){
+        String code=part.trim();
+        if (!code.isEmpty()){
+            codes.add(code);
         }
-        fkf=temp;
-        for (int i=0; i<temp.length();i++){
-                       if (temp.substring(i, i+1).equals(",")){
-                           fkf=temp.substring(0, i)+"."+temp.substring(i+1);
-                           break;
-                       }
-        }
-        
-        return fkf;
-    } 
+    }
+    if (codes.isEmpty()){
+        return temp;
+    }
+    // Коды объединяются через запятую с пробелом в едином формате
+    return String.join(", ", codes);
+}
 /**
  * Возвращает порядковый номер строки типа для маркировки
- * @param Nomenklatura - название номенктлатуры
+ * @param Nomenklatura - название номектлатуры
  * @return  - порядковый номер строки int
  */
 private int getTextN(String Nomenklatura){

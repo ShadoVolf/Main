@@ -88,4 +88,24 @@ public class DataNGTest {
        
     }
     
+    /**
+     * Тест метода FreqKodFormat, класса Data: нормализация кодового
+     * обозначения РК731 (ФП2Р1-731) из произвольной формы записи в БД
+     * к единому виду "7, 13".
+     */
+    @Test
+    public void testFreqKodFormat() {
+        System.out.println("FreqKodFormat");
+        // запись со скобками и без, с любым разделителем кодов
+        assertEquals("7, 13", Data.FreqKodFormat("(7, 13)"));
+        assertEquals("7, 13", Data.FreqKodFormat("7, 13"));
+        assertEquals("7, 13", Data.FreqKodFormat("7;13"));
+        assertEquals("7, 13", Data.FreqKodFormat("7.13"));
+        assertEquals("7, 13", Data.FreqKodFormat("7. 13"));
+        assertEquals("7, 13", Data.FreqKodFormat("[7 13]"));
+        // одиночный код и текст без разделителей возвращаются без изменений
+        assertEquals("7", Data.FreqKodFormat("(7)"));
+        assertEquals("ABC-5", Data.FreqKodFormat("ABC-5"));
+    }
+    
 }
