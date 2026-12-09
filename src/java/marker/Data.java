@@ -307,8 +307,17 @@ static String FreqKodFormat(String freqkod){
     if (codes.isEmpty()){
         return temp;
     }
-    // Коды объединяются через запятую с пробелом в едином формате
-    return String.join(", ", codes);
+    // Коды объединяются через запятую с пробелом в едином формате.
+    // Проект собирается под JDK 1.7 (platform.active=JDK1.7), поэтому
+    // String.join (API Java 8) недоступен — склейка через StringBuilder.
+    StringBuilder joined=new StringBuilder();
+    for (int i=0; i<codes.size(); i++){
+        if (i>0){
+            joined.append(", ");
+        }
+        joined.append(codes.get(i));
+    }
+    return joined.toString();
 }
 /**
  * Возвращает порядковый номер строки типа для маркировки
