@@ -48,21 +48,34 @@ public class Loging {
    
    public  boolean LogMail(HashMap temp){
         boolean t= false;
-            String addres = null;
-            if (temp.get("LogType").toString().equals("ErrorLog")){
-               addres="root@npk2.morion"; 
-            }
-            else if (temp.get("LogType").toString().equals("Sync_LOG")){
-                addres="Measure@npk2.morion"; 
-            }
-            else {
-                addres="dima@npk2.morion";
-            }
-       String subj= temp.get("Type").toString()+" #"+temp.get("ID").toString()+" IP "+temp.get("IP").toString()+"DATE "+temp.get("Date").toString();
-       Mail mm = new Mail();
-       t=mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, temp.get("FROM").toString(),subj, temp.get("Message").toString());
-   
-       return t;
+        //Маршрутизация по логике почтового сервера (P Mail Server):
+        //от приложений (сервлеты Log_Servlet/ErrorLog_Servlet, установка-
+        //отправитель FROM=serial@domain) - в ящики app_*,
+        //от самого сервера - в ящики main_*.
+        //Категория: ErrorLog -> error, предупреждение по тексту -> warning,
+        //остальное -> log.
+        boolean fromServer;
+        Object from = temp.get("FROM");
+        if (from == null || from.toString().trim().isEmpty()){
+            //FROM не задан - сообщение формирует сам сервер (Loging/LogError
+            //без FROM, например при сбоях БД)
+            fromServer=true;
+        }
+        else {
+            fromServer = from.toString().equalsIgnoreCase(NPK2ServerConstants.EMAIL);
+        }
+        String addres = MailBoxes.addressForLog(temp, fromServer);
+        String subj= temp.get("Type").toString()+" #"+temp.get("ID").toString()+" IP "+temp.get("IP").toString()+" DATE "+temp.get("Date").toString();
+        Mail mm = new Mail();
+        //Отправитель конверта: исходный FROM (установка) если задан,
+        //иначе ящик сервера. SMTP AUTH выполняется ящиком main в Mail.sendText
+        //независимо от From (P Mail Server проверяет только получателя).
+        String sender = (from == null || from.toString().trim().isEmpty()) ? NPK2ServerConstants.EMAIL : from.toString().trim();
+        //Адрес сервера берётся из MailServerConfig; MAIL_SERVER_IP в вызове
+        //сохранён для совместимости
+        t=mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, sender, subj, temp.get("Message").toString());
+
+        return t;
     }
    /**
     * Записывает лог синхронизации таблиц MSSQL

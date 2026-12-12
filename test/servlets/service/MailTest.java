@@ -11,6 +11,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import servlets.Options.NPK2ServerConstants;
+import servlets.service.MailBoxes;
 
 /**
  *
@@ -39,13 +41,15 @@ public class MailTest {
 
     /**
      * Test of sendText method, of class Mail.
+     * Письмо от самого сервера в серверный ящик main_log.
      */
     @Test
     public void testSendText() {
         System.out.println("sendText");
-        String Server = "172.16.20.20";
-        String adress = "root@npk2.morion";
-        String Name = "dima@npk2.morion";
+        //Адрес и порт берутся из MailServerConfig (ServerList/config-файл)
+        String Server = NPK2ServerConstants.MAIL_SERVER_IP;
+        String adress = MailBoxes.getAddress(MailBoxes.BOX_MAIN_LOG);
+        String Name = NPK2ServerConstants.EMAIL;
         String Subject = "Test";
         String MessageText = "test";
         boolean expResult = true;

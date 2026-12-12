@@ -28,6 +28,7 @@ import java.util.Vector;
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
 import servlets.service.LogError;
+import servlets.service.MailBoxes;
 import servlets.service.Loging;
 import Utils.ServerDate;
 import Utils.SplitString;
@@ -501,8 +502,10 @@ public class Files {
                if (res_write.get("Status").toString().equals("True")){
                log.put("Message", "Файл добавлен в БД "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
                ll.Log(log);
-               log.put("FROM", serial+"@npk2.morion");
-               ll.LogMail(log); 
+               //Отправитель - установка (приложение): FROM serial@домен почтового
+               //сервера, письмо идёт в ящики app_* (см. Loging.LogMail)
+               log.put("FROM", serial+"@"+MailBoxes.domain());
+               ll.LogMail(log);
                if (isInDB(Filename)){
                 System.gc();
                deleteFileMask(ServerName,Path);

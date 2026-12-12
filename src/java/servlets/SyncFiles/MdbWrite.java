@@ -24,6 +24,7 @@ import servlets.service.GetElementsArray;
 import servlets.service.LogError;
 import servlets.service.Loging;
 import servlets.service.Mail;
+import servlets.service.MailBoxes;
 import servlets.service.SaveIntoBase;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -1203,10 +1204,13 @@ private boolean writeSetupHeaders() {
            SaveIntoBase ss5 = new SaveIntoBase("mySql","post process data");
            ss5.delete("File_ID", filename.get("ID").toString());
            String Mes="Ошибка записи в БД файла путь "+ path+" файл "+Name+" установка "+ProgramID+" тип установки "+machine.get("M_ID").toString()+" File_ID "+filename.get("Name").toString();
-           Error(Mes); 
+           Error(Mes);
            Mail m = new Mail();
-           
-           m.sendMultiMessage(NPK2ServerConstants.EMAIL, "root@npk2.morion", Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
+
+           //Письмо от самого сервера (обработка файла) - в ящик main_error,
+           //отправитель - ящик сервера main, адрес/порт почтового сервера
+           //берётся из MailServerConfig
+           m.sendMultiMessage(NPK2ServerConstants.EMAIL, MailBoxes.getAddress(MailBoxes.BOX_MAIN_ERROR), Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
            
        }
        

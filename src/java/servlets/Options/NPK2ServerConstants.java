@@ -60,11 +60,22 @@ public class NPK2ServerConstants {
    }
    
    
-   public static final  String USER_DEFAULT_ACCESS_LEVEL="8"; 
+   public static final  String USER_DEFAULT_ACCESS_LEVEL="8";
    public static boolean LOG_ERRORS_DB=true;
    public static boolean LOG_ERRORS_MAIL=true;
+   //Почтовый сервер (P Mail Server). Рабочие настройки (IP/Port/Login/Password/Domain)
+   //берутся из таблицы ServerList (Type='Mail', та же таблица что и для mySql/Aplication
+   //серверов) и кэшируются в локальном файле MAIL_CONFIG_FILE (см. servlets.service.MailServerConfig).
+   //Значения ниже - резерв при недоступной БД и отсутствии config-файла.
    public static String MAIL_SERVER_IP="172.16.20.20";
-   public static final String EMAIL="Application.Server@npk2.morion";
+   public static String MAIL_SERVER_PORT="8010";
+   public static String MAIL_DOMAIN="morion.npk2";
+   //Ящик-отправитель Main (для SMTP AUTH на почтовом сервере)
+   public static String MAIL_SENDER_LOGIN="main";
+   public static String MAIL_SENDER_PASSWORD="Qwerty10";
+   public static String MAIL_CONFIG_FILE="mail_server.config";
+   //Адрес отправителя писем от самого сервера (ящик main на почтовом сервере)
+   public static String EMAIL="main@"+MAIL_DOMAIN;
    public static final String MarkerM10exe ="C:\\SinMark\\MARKER.exe";
    public static final String MarkerM10temp ="C:\\\\temp\\\\";
 
