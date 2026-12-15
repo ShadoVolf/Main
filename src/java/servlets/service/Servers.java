@@ -91,11 +91,13 @@ public class Servers {
      usl.put("Server_ID", String.valueOf(getServerID()));
         try {
             ArrayList temp = t.GetArray(usl, null,0, 0);
-            if (!temp.isEmpty()){
-               String mes="Ошибка получения директорий для синхронизации файлов";
-               Error(mes); 
+            if (temp.isEmpty()){
+               String mes="Ошибка получения директорий для синхронизации файлов: в таблице servers_options нет записей для сервера ID="+getServerID();
+               Error(mes);
             }
-            result = (HashMap) temp.get(0);
+            else {
+                result = (HashMap) temp.get(0);
+            }
         } catch (SQLException ex) {
             String mes="Ошибка получения директорий для синхронизации файлов/ ошибка доступа БД";
             Error(mes);
@@ -134,7 +136,7 @@ public class Servers {
         }
         return in.getHostName();
     }  
-  
+    
     public String getIPLocal(){
  
      InetAddress in = null;
@@ -231,4 +233,4 @@ public class Servers {
       log.ErrorLog(Mes);
       log.ErrorMail(Mes);
   }
-}     
+}
