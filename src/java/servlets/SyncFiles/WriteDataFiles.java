@@ -310,7 +310,7 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
             }
             if (temp_array.contains("PRE") & temp_array.size() > 5)
             {
-                Serial_Index = temp_array.get(2).toString(); 
+                Serial_Index = temp_array.get(2).toString();
             } else if (temp_array.size() > 4){
                Serial_Index = temp_array.get(2).toString(); 
             } else {
