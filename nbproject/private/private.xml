@@ -32,16 +32,8 @@
     </editor-bookmarks>
     <open-files xmlns="http://www.netbeans.org/ns/projectui-open-files/2">
         <group>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/Servers/Servers.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/marker/GetText.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/MSSQL/SyncLots.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/MSK/RQ/MSK.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/RQ/Nomenklatura/RK/Data.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/service/DB/Servlet/DB_Sync_Start.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/DB_Sync.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/BDService.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/marker/createFile.java</file>
-            <file>file:/D:/Documents/GitHub/Main/src/java/Admin/DB/Sync/MSSQL/LotsRKSyncRun.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/Files.java</file>
+            <file>file:/D:/Documents/GitHub/Main/src/java/servlets/SyncFiles/Ajax/isNew.java</file>
         </group>
     </open-files>
 </project-private>

@@ -16,6 +16,7 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import servlets.service.LogError;
+import servlets.service.MailBoxes;
 import Utils.ServerDate;
 
 
@@ -45,6 +46,13 @@ public class ErrorLog_Servlet extends HttpServlet {
                         String t;
                         echo.put("Date", ServerDate.get());
                         LogError er = new LogError();
+                        //Сообщения от приложений: отправитель всегда не сервер.
+                        //Если программа не передала FROM, подставляем адрес ящика
+                        //установки app@домен, чтобы письмо шло в ящики app_*
+                        //(см. Loging.LogMail), а не в серверные main_*
+                        if (echo.get("FROM")==null || echo.get("FROM").toString().trim().isEmpty()){
+                            echo.put("FROM", "app@"+MailBoxes.domain());
+                        }
                         if (er.ErrorLog(echo) & er.ErrorMail(echo)){
                         t ="True";  
                         }

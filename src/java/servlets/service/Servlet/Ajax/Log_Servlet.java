@@ -16,6 +16,8 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import servlets.service.Loging;
+import servlets.service.MailBoxes;
+import servlets.Options.NPK2ServerConstants;
 
 /**
  *
@@ -41,6 +43,13 @@ public class Log_Servlet extends HttpServlet {
 			HashMap echo = (HashMap) inputFromApplet.readObject();  
                         String t;
                         Loging log = new Loging();
+                        //Сообщения от приложений: отправитель всегда не сервер.
+                        //Если программа не передала FROM, подставляем адрес ящика
+                        //установки app@домен, чтобы письмо шло в ящики app_*
+                        //(см. Loging.LogMail), а не в серверные main_*
+                        if (echo.get("FROM")==null || echo.get("FROM").toString().trim().isEmpty()){
+                            echo.put("FROM", "app@"+MailBoxes.domain());
+                        }
                         if (log.Log(echo) & log.LogMail(echo)){
                         t ="True";  
                         }

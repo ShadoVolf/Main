@@ -22,6 +22,7 @@ import servlets.programs.programs;
 import servlets.service.LogError;
 import servlets.service.Loging;
 import servlets.service.Mail;
+import servlets.service.MailBoxes;
 import servlets.service.SaveIntoBase;
 import Utils.ServerDate;
 
@@ -205,9 +206,12 @@ public class MdtWrite  {
             Error(Mes);
             f=false;
             Mail m = new Mail();
-           m.sendMultiMessage(NPK2ServerConstants.EMAIL, "root@npk2.morion", Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
-            
-            } 
+           //Письмо от самого сервера (обработка файла) - в ящик main_error,
+           //отправитель - ящик сервера main, адрес/порт почтового сервера
+           //берётся из MailServerConfig
+           m.sendMultiMessage(NPK2ServerConstants.EMAIL, MailBoxes.getAddress(MailBoxes.BOX_MAIN_ERROR), Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
+
+            }
                      
              }
         catch(FileNotFoundException ex)
@@ -228,7 +232,10 @@ public class MdtWrite  {
             Error(Mes);
             f=false;
             Mail m = new Mail();
-           m.sendMultiMessage(NPK2ServerConstants.EMAIL, "root@npk2.morion", Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
+           //Письмо от самого сервера (обработка файла) - в ящик main_error,
+           //отправитель - ящик сервера main, адрес/порт почтового сервера
+           //берётся из MailServerConfig
+           m.sendMultiMessage(NPK2ServerConstants.EMAIL, MailBoxes.getAddress(MailBoxes.BOX_MAIN_ERROR), Mes, Mes, path+"\\"+Name, NPK2ServerConstants.MAIL_SERVER_IP);
         } finally {
             try {
                 reader.close();

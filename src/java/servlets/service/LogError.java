@@ -23,13 +23,12 @@ public class LogError {
     public  boolean ErrorLog(String Mes){
         boolean t= false;
          HashMap temp= new HashMap();
-       Date currentDate = new Date();
        Admin.Servers.Servers s = new Admin.Servers.Servers();
        String ID=String.valueOf(s.getServerID());
        String IP=s.getIPLocal();
        temp.put("ID", ID);
        temp.put("IP", IP);
-       temp.put("Date", currentDate.toString());
+       temp.put("Date", ServerDate.get());
        temp.put("Message", Mes);
        temp.put("Type", "Application Server");
        t=ErrorLog(temp);
@@ -48,10 +47,11 @@ public class LogError {
        temp.put("Message", Mes);
        temp.put("Type", "Application Server");
        temp.put("FROM", NPK2ServerConstants.EMAIL);
+       //FROM = ящик сервера -> письмо от самого сервера -> ящики main_*
        t=ErrorMail(temp);
-    
+
        return t;
-    } 
+    }
    public boolean ErrorLog(HashMap temp){
        boolean t= false;
        if (NPK2ServerConstants.LOG_ERRORS_DB){
@@ -77,19 +77,19 @@ public class LogError {
        else {
            t=true;
        }
-      return t; 
+      return t;
    }
-   
+
    public  boolean ErrorMail(HashMap temp){
         boolean t= false;
         if (NPK2ServerConstants.LOG_ERRORS_MAIL){
             temp.put("LogType", "ErrorLog");
-         Loging log = new Loging();   
+         Loging log = new Loging();
          t=log.LogMail(temp);
         }
         else {
             t=true;
         }
-       return t;
-    }  
+        return t;
+    }
 }

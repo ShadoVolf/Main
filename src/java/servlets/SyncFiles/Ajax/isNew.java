@@ -40,6 +40,7 @@ public class isNew extends HttpServlet {
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
 			Vector echo =  (Vector)inputFromApplet.readObject();  
                         Files ff = new Files();
+                        
                         Vector t=ff.testFiles(echo);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);

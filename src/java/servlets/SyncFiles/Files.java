@@ -28,10 +28,12 @@ import java.util.Vector;
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
 import servlets.service.LogError;
+import servlets.service.MailBoxes;
 import servlets.service.Loging;
 import Utils.ServerDate;
 import Utils.SplitString;
 import Utils.Utility;
+import static java.lang.System.err;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,9 +53,14 @@ public class Files {
         Vector result = new Vector();
         GetElementsArray t = new GetElementsArray("mySql","files");
         int key=0;
+        System.err.println("test");
+        System.err.println(data);
+        if (data != null && !data.isEmpty()) {
+            
         for (Iterator it = data.iterator(); it.hasNext();) {
         
             HashMap datahash=(HashMap)it.next();
+            if (datahash.containsKey("Ready") && datahash.get("Ready") != null) {
                 if ((Boolean)datahash.get("Ready")){
              HashMap usl = new HashMap();
              usl.put("Sort", "0");
@@ -104,9 +111,9 @@ public class Files {
      
            result.addElement(dataNew);  
                 }
-     
+            }    
         }
-  
+        }
         return result;
     }
     public boolean UploadCallFiles(Vector data){
@@ -495,8 +502,10 @@ public class Files {
                if (res_write.get("Status").toString().equals("True")){
                log.put("Message", "Файл добавлен в БД "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
                ll.Log(log);
-               log.put("FROM", serial+"@npk2.morion");
-               ll.LogMail(log); 
+               //Отправитель - установка (приложение): FROM serial@домен почтового
+               //сервера, письмо идёт в ящики app_* (см. Loging.LogMail)
+               log.put("FROM", serial+"@"+MailBoxes.domain());
+               ll.LogMail(log);
                if (isInDB(Filename)){
                 System.gc();
                deleteFileMask(ServerName,Path);

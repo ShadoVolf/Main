@@ -370,7 +370,10 @@ public abstract class WriteDataFiles implements SyncFilesWrite{
                result.put("Spc_ID_RQ", msk.get("КодНоменклатуры").toString());
                result.putAll(MeasureType);
                result.put("File_ID", file.get("ID").toString());
-               result.put("DateTime", ServerDate.get());
+               //Дата замера в пользовательском формате dd.MM.yy HH:mm (например 10.12.26 12:39).
+               //Сортируемый формат yyyy-MM-dd HH:mm:ss (ServerDate.get()) оставлен
+               //только для таблиц Program_Status и ErrorLog - см. docs/sync_files.md
+               result.put("DateTime", ServerDate.getDate("dd.MM.yy HH:mm"));
                SaveIntoBase my_write = new SaveIntoBase("mySql","final_plating_id");//Записываем данные таблицу замеров
                my_write.insert(result);
                GetElementsArray my_read = new GetElementsArray("mySql","final_plating_id");//Получаем ID
