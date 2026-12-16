@@ -229,24 +229,13 @@ public class Servers {
       usl.put("Online", "1");
       usl.put("Type", Type);
         try {
-            ArrayList res = t.GetArray(usl, null, 0, 0);
-             if (res.isEmpty()){
-              String mes="Внимание Не обнаружено  серверов типа "+Type;
-            //Error(mes);    
+            data = t.GetArray(usl, null, 0, 0);
+            if (data.isEmpty()){
+                System.err.println("Не найдены сервера типа " +Type);
             }
-             else {   
-                   for (int i=0; i<res.size();i++){
-                         HashMap temp= new HashMap();
-                         temp=(HashMap)res.get(i);
-                         data.add(temp);
-                         } 
-             }
-      
-        
-         
         } catch (SQLException ex) {
-           String mes="Ошибка получения списка серверов типа "+Type;
-            //Error(mes); 
+                 System.err.println("Ошибка получения списка серверов " +Type);
+                 System.err.println(ex.toString());
         }
       return data;        
   }

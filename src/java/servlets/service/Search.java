@@ -6,6 +6,7 @@
 package servlets.service;
 
 
+import Admin.DB.Connect.Connect;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -16,7 +17,7 @@ import java.util.Iterator;
 import java.util.Vector;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import servlets.service.Connect.Connect;
+
 
 /**
  *

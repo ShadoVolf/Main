@@ -263,20 +263,7 @@ public class SaveIntoBaseTest {
         fail("The test case is a prototype.");
     }
 
-    /**
-     * Test of CreateTable method, of class SaveIntoBase.
-     */
-    @Test
-    public void testCreateTable() throws Exception {
-        System.out.println("CreateTable");
-        String Name = "";
-        SaveIntoBase instance = null;
-        boolean expResult = false;
-        boolean result = instance.CreateTable(Name);
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        fail("The test case is a prototype.");
-    }
+
 
     /**
      * Test of DropTable method, of class SaveIntoBase.

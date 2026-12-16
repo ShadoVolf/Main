@@ -5,6 +5,7 @@
  */
 package servlets.service;
 
+import static Admin.DB.Connect.Connect.getConnection;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -19,7 +20,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import static org.testng.Assert.assertEquals;
-import static servlets.service.Connect.Connect.getConnection;
+
 
 /**
  *

@@ -265,6 +265,7 @@ td {
 <li><a href="SyncNomenklatura" title="MSSQL_Start3">Запуск синхронизации MSSQL Номенклатура</a></li>
 <li><a href="SyncRTypes" title="MSSQL_Start4">Запуск синхронизации MSSQL Типы резонаторов</a></li>
 <li><a href="SuncLotsRK" title="MSSQL_Start5">Запуск синхронизации MSSQL Лоты</a></li>
+<li><a href="Sync1CZakaz" title="Запуск синхронизации таблицы 1с Заказы">Запуск синхронизации MSSQL Заказы_1С_Новые</a></li>
 <li><a href="DB_MSSQL_SYNC_STOP" title="MSSQL_DB_Stop">Остановка синхронизации MSSQL</a></li>
 
 </ul>

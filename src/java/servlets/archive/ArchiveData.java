@@ -4,13 +4,13 @@
  */
 package servlets.archive;
 
+import Admin.DB.Read.GetElementsArray;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Set;
 import java.util.Vector;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import servlets.service.GetElementsArray;
 import servlets.PageCount;
 
 /**
@@ -51,9 +51,14 @@ public class ArchiveData {
         temp=tt.GetDistinctElements(tempM, "Date");
         return temp;
     }
-  
+  /**
+   * Получаем таблицу данных в соотвесвии с фильтром таблицы archive_files
+   * @param Filtr
+   * @return 
+   */
    public Vector getTable(HashMap Filtr){
        Vector data = new Vector();
+       
        HashMap usl=new HashMap();
            Set gg=Filtr.keySet();
     Object[] te=gg.toArray();

@@ -6,6 +6,7 @@ package Utils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Vector;
 import org.apache.commons.lang.StringUtils;
 
@@ -54,7 +55,7 @@ public static Vector split(String temp){
      * @param Separator
      * @return Возвращает строку 
      */
-    public static String ArrayToString(ArrayList data, String Separator){
+    public static String ArrayToString(List data, String Separator){
         return StringUtils.join(data, Separator);
     }
   

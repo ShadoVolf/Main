@@ -55,7 +55,7 @@ public class getData {
            while(itr.hasNext()){
                HashMap tt= (HashMap)itr.next();
                String NomCod= tt.get("номенклатура").toString();
-               String Nom=Nomenklatura.RK.Data.getNomByID(NomCod);
+               String Nom=RQ.Nomenklatura.RK.Data.getNomByID(NomCod);
                tt.put("наименование", Nom);
            }
        } catch (SQLException ex) {

@@ -4,8 +4,14 @@
  */
 package servlets.Options;
 
+import Admin.DB.Read.GetElementsArray;
 import Admin.Servers.Servers;
+import Utils.Utility;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import servlets.service.LogError;
 
 
@@ -16,19 +22,19 @@ import servlets.service.LogError;
 public class NPK2ServerConstants {
    public static final  String FTP_PATH="/FTPROOT";  
    //Основной mysql сервер
-   public static  String MYSQL_SERVER_IP="172.16.20.30";
-   public static final  String MYSQL_SERVER_DATABASE="coordinator";
-   public static final  String MYSQL_Driver="com.mysql.jdbc.Driver";
-   public static final  String MYSQL_SERVER_USER="root";
-   public static final  String MYSQL_SERVER_PASSWORD="arcanum";
-   
+ 
    public static final HashMap  <String, String> MYSQL_Main_Server= new HashMap<>();  
    static {
-       MYSQL_Main_Server.put("IP", "172.16.20.30");
+       //MYSQL_Main_Server.put("IP", "172.16.20.30");
+       MYSQL_Main_Server.put("IP", "MES1");
        MYSQL_Main_Server.put("DB", "coordinator");
-       MYSQL_Main_Server.put("Login", "root");
-       MYSQL_Main_Server.put("Password", "arcanum");
+       //MYSQL_Main_Server.put("Login", "root");
+       MYSQL_Main_Server.put("Login", "xampp");
+       //MYSQL_Main_Server.put("Password", "arcanum");
+       MYSQL_Main_Server.put("Password", "43FPa!29S8HQeAW");
        MYSQL_Main_Server.put("Port", "3306");
+       //MYSQL_Main_Server.put("Driver", "mySql");
+       MYSQL_Main_Server.put("Driver", "MariaDB");
    }
      
    //Контрольный mySQL сервер  
@@ -36,18 +42,13 @@ public class NPK2ServerConstants {
    static {
        MYSQL_Control_Server.put("IP", "MES1");
        MYSQL_Control_Server.put("DB", "control");
-       MYSQL_Control_Server.put("Login", "root");
-       MYSQL_Control_Server.put("Password", "arcanum");
+       MYSQL_Control_Server.put("Login", "xampp");
+       MYSQL_Control_Server.put("Password", "43FPa!29S8HQeAW");
        MYSQL_Control_Server.put("Port", "3306");
+       MYSQL_Control_Server.put("Driver", "MariaDB");
    }
    // Сервер MSSQL
-   public static final  String MSSQL_SERVER_IP="SQL4\\SQLAPPS"; 
-   public static final  String MSSQL_SERVER_DATABASE="RqSql";
-   public static final  String MSSQL_Driver="com.microsoft.sqlserver.jdbc.SQLServerDriver";
-   public static final  String MSSQL_SERVER_USER="msql";
-   public static final  String MSSQL_SERVER_PASSWORD="MkndKfEquAqDexj";
-   
-   
+
     public static final HashMap  <String, String> MSSQL_Server= new HashMap<>();  
    static {
        MSSQL_Server.put("IP", "SQL4\\SQLAPPS");
@@ -71,10 +72,6 @@ public class NPK2ServerConstants {
    
 
    public static final String MarkerLNCStemp ="\"C://marker//files//";
-  // public static String[] SERVER_SYNC_FILES_DIRECTORY ={"E:\\Server\\Server_Data_Files","C:\\BitNamiJBossStack\\jboss\\welcome-content\\FTPROOT",
-    //                                                 "C:\\glassfish-5.0\\glassfish5\\glassfish\\domains\\domain1\\docroot\\Machines\\Files"};
-   //public static String[] SERVER_SYNC_FILES_ACHIVE_DIRECTORY ={"C:\\Server\\Archive","C:\\BitNamiJBossStack\\jboss\\welcome-content\\FTPROOT\\Archive",
-    //                                                 "C:\\glassfish-5.0\\glassfish5\\glassfish\\domains\\domain1\\docroot\\Machines\\Files\\Archive"};
 
    public static final String[] W2200Tables=  {"Configuration","Crystal Measurements","General Storage","Run Information","Setup File Headers","Setup Measurements","Temperature Table"};
    public static final String[] TTS100Tables={"ProductionTest","MeasResults"};
@@ -84,8 +81,7 @@ public class NPK2ServerConstants {
    
    public static final String[] ControlServerTablesList={"bd_sync_tables","db_mssql_sync_log","db_sync_log","slave_servers_list","synctablesrq","test"};
    
-   public static final String[] BlockTables={"Psi_stat_","configuration_","crystal_data_","lianoz_new_","numbercurrent_","post_process_data_",
-       "setup_data_", "setup_file_headers_","transat_temp_","transatconfig_","Test_","test"};
+   private static  ArrayList BlockTables;
    private static HashMap SERVER_DIRECTORY;
   /**
    * Возвращает рабочии директории сервера
@@ -102,9 +98,33 @@ public class NPK2ServerConstants {
        }
        
    }
+   public static void set_SERVER_DIRECTORY(){
+      Servers ser =  new Servers();
+      SERVER_DIRECTORY = ser.getSyncDirectory(); 
+   }
     protected static void ErrorSend(String Mes){
           LogError log = new LogError();
            log.ErrorLog(Mes);
            log.ErrorMail(Mes);
-     } 
+     }
+    /**
+     * Получает список паттернов для блокировки синхронизируемых таблиц
+     * @return 
+     */
+    public static ArrayList getBlokTables(){
+        if (BlockTables==null){
+            BlockTables =  new ArrayList();
+            if (BlockTables.isEmpty()){
+                GetElementsArray t = new GetElementsArray("mySql","sql_block_tables");
+                    try {
+                         ArrayList result_temp= t.GetArray(null, null, 0, 0);
+                         BlockTables =  Utility.Table_To_ArrayList(result_temp, "Name");
+                         } catch (SQLException ex) {
+                             Logger.getLogger(NPK2ServerConstants.class.getName()).log(Level.SEVERE, null, ex);
+                        }
+            }
+        }
+        
+        return BlockTables;
+    }
 }

@@ -38,7 +38,7 @@ public class GetNomenklaturaNameByID extends HttpServlet {
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
 			String echo = (String) inputFromApplet.readObject();  
-                        String t=Nomenklatura.RK.Data.getNomByID(echo);
+                        String t=RQ.Nomenklatura.RK.Data.getNomByID(echo);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);

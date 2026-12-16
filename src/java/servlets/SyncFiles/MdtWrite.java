@@ -4,6 +4,7 @@
  */
 package servlets.SyncFiles;
 
+import Admin.DB.Connect.Connect;
 import com.linuxense.javadbf.DBFException;
 import com.linuxense.javadbf.DBFReader;
 import java.io.File;
@@ -18,7 +19,6 @@ import java.util.HashMap;
 
 import servlets.Options.NPK2ServerConstants;
 import servlets.programs.programs;
-import servlets.service.Connect.Connect;
 import servlets.service.LogError;
 import servlets.service.Loging;
 import servlets.service.Mail;

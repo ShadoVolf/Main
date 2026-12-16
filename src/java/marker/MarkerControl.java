@@ -84,7 +84,7 @@ public class MarkerControl {
                  outH.put("Name", temp.get("Nomenklatura").toString());
                  outH.put("Status", "PASS");
                  outH.put("Add_Date", ServerDate.getDB_STR());
-                 outH.put("Nomenklatura", Nomenklatura.RK.Data.getNomIDByName(temp.get("Nomenklatura").toString()));
+                 outH.put("Nomenklatura", RQ.Nomenklatura.RK.Data.getNomIDByName(temp.get("Nomenklatura").toString()));
                       if (NomID==null){ 
                               result=st.insert(outH);
                           }

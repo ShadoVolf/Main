@@ -41,7 +41,8 @@ public class SyncLotsRun implements Runnable {
            try {
                lot.setWork(true);
                HashMap CurrentTable=lot.getTablesSyncOptions(Table);
-               log=lot.AddRowIndex(Table, CurrentTable);
+                  log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString()); 
+               
                log.add("End "+Table+"   "+ServerDate.get());
                Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(),"Синхронизация таблицы "+Table, StringUtils.join(log, "\n"));
            } catch (SQLException ex) {

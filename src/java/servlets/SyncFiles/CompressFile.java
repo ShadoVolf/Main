@@ -3,11 +3,14 @@
  * and open the template in the editor.
  */
 package servlets.SyncFiles;
+import Admin.Send.Send;
 import java.io.*;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.zip.*;
 import servlets.service.LogError;
 import servlets.service.SaveIntoBase;
@@ -69,11 +72,27 @@ public class CompressFile {
          if (f){
              try {
                  f=WriteToArchiveTable(mask);
-             } catch (SQLException ex) {
+                // отправка файла на другие сервера 
+                 String FileName= pathZip+"\\"+mask+".zip";
+                 File file = new File(FileName);
+                 long Size=file.length();
+                 byte[] fileInArray = new byte[(int)Size];
+                 FileInputStream File_Stream = new FileInputStream(FileName);
+                 File_Stream.read(fileInArray);
+                 File_Stream.close();
+                 HashMap Data = new HashMap();  
+                 Data.put("FileName", mask+".zip");
+                 Data.put("Directory", folderServer);   
+                 Data.put("File", fileInArray);
+                 Send.DataToAllServers(Data, "WriteArhiveFile");
+                //*********************************************************** 
+             } catch (SQLException | FileNotFoundException ex) {
                  LogError log  = new LogError();
              log.ErrorLog("Ошибка добавления файла "+filename+" в таблицу archive_files ");
              log.ErrorMail("Ошибка добавления файла "+filename+" в таблицу archive_files ");
-             }
+             } catch (IOException ex) {
+                Logger.getLogger(CompressFile.class.getName()).log(Level.SEVERE, null, ex);
+            }
          }
  
         return f;

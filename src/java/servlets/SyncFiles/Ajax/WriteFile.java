@@ -39,24 +39,17 @@ public class WriteFile extends HttpServlet {
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
 			HashMap echo =  (HashMap)inputFromApplet.readObject();  
-                        String t;
                         Files ff = new Files();
-                        if (ff.WriteToDBSyncFiles(echo)){
-                            t="True";
-                        }
-                        else {
-                            t="False";
-                        }
+                        HashMap t=ff.WriteToDBSyncFiles(echo);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
                        
-		} catch (IOException e) {
+		} catch (IOException | ClassNotFoundException e) {
 			
-		} catch (ClassNotFoundException e) {
-        }
+		}
          finally {            
             
         }

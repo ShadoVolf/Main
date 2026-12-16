@@ -5,13 +5,14 @@
 package servlets.service;
 
 
+import Admin.DB.Connect.Connect;
 import Utils.Utility;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import servlets.service.Connect.Connect;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -37,7 +38,7 @@ public class SaveIntoBase extends Connect{
     public SaveIntoBase(String DBType, String Table){
         this.DBType=DBType;
         this.Table=Table;
-        DataBaseName=NPK2ServerConstants.MYSQL_SERVER_DATABASE;
+        DataBaseName=NPK2ServerConstants.MYSQL_Main_Server.get("DB");
         Server=NPK2ServerConstants.MYSQL_Main_Server;
     }
    /* public SaveIntoBase(String DBType, String Table, HashMap Server){

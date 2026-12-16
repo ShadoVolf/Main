@@ -53,6 +53,12 @@ public class LotsRKSyncRun implements Runnable {
                         HashMap Data=lot.JoinData(lot.getDataSQL(), lot.getDataRQ());
                         log.addAll((ArrayList)Data.get("LOG"));
                         ArrayList d=(ArrayList)Data.get("SQL");
+                        ArrayList sql_delete = (ArrayList)Data.get("Delete_SQL");
+                        log_text("Удаление строк из таблицы mySQL строк "+sql_delete.size());
+                        lot.DeleteSql(sql_delete);
+                        ArrayList rq_delete =(ArrayList)Data.get("Delete_RQ");
+                        log_text("Удаление строк из таблицы RQ строк "+sql_delete.size());
+                        lot.DeleteRQ(rq_delete);
                         log_text("Добавление строк в таблицу mySQL строк "+d.size());
                         lot.writeSql(d);
                         log_text("Обновление таблицы mySQL строк "+((ArrayList)Data.get("UPDATE_SQL")).size());

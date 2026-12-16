@@ -6,6 +6,7 @@
 
 package servlets.marker.Servlet.Ajax;
 
+import Admin.DB.Connect.Connect;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
@@ -20,7 +21,7 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import servlets.service.Connect.Connect;
+
 
 /**
  *

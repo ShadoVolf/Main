@@ -74,31 +74,7 @@ public class Servers {
             Logger.getLogger(Servers.class.getName()).log(Level.SEVERE, null, ex);
         }
      programID = Integer.parseInt(ID);
-   /* 
-    BufferedReader br;
-        try {
-            br = new BufferedReader(new InputStreamReader(new FileInputStream(config)));
-             List<String> fileContent = new ArrayList<String>();
-                  String str;
-            while( (str = br.readLine()) != null ) {
-            if (str.substring(0,9).equals("Server ID")){
-                programID=Integer.parseInt(str.substring(10));
-            }
-             fileContent.add(str);
-                 }
-   
   
-               br.close();
-        } catch (FileNotFoundException ex) {
-            String mes="Ошибка получения ID текущего сервера Servers/getServerID не найден файл конфигурации";
-            Error(mes);   
-            
-        } catch (IOException ex) {
-              String mes="Ошибка получения ID текущего сервера Servers/getServerID ошибка чтения из файла";
-            Error(mes); 
-            
-        }
-   */
   
     return programID;
         

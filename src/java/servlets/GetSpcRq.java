@@ -4,7 +4,8 @@
  */
 package servlets;
 
-import servlets.service.Connect.Connect;
+
+import Admin.DB.Connect.Connect;
 import servlets.service.GetElementByID;
 import java.sql.Connection;
 import java.sql.PreparedStatement;

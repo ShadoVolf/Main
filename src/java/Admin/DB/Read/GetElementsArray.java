@@ -196,11 +196,31 @@ public class GetElementsArray extends Connect{
  * @param Begin - Начальная запись 
  * @param Limit - Количиество выбираемых записей
  * @return Вовращает ArrayList с массивом данных таблице в формате HashMap
+ * Для корректтной работы с лимитом строк в MSSQL необходимо указывать поля
  * @throws SQLException 
  */
      public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit) throws SQLException{
+         ArrayList result;
+             try (Connection base = Connect.getConnection(DBType, Server)) {
+               result = GetArray(usl, Fields, Begin, Limit, base);
+             }
+        
+         return result;
+     }
+     /**
+ * 
+ * @param usl - Условие выбора Sort поле сортировки/SortWay направление сортировки ASC/DESC
+ * @param Fields - Поля выбора (Допустимо null)
+ * @param Begin - Начальная запись 
+ * @param Limit - Количиество выбираемых записей
+ * @param base - Соединение с БД
+ * @return Вовращает ArrayList с массивом данных таблице в формате HashMap
+ * Для корректтной работы с лимитом строк в MSSQL необходимо указывать поля
+ * @throws SQLException 
+ */
+     public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit, Connection base) throws SQLException{
          ArrayList result= new ArrayList();
-             try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+             try (Statement st = base.createStatement()) {
                  StringBuilder builder = new StringBuilder();
                  String Sort=null;
                  String SortWay=null;
@@ -238,6 +258,12 @@ public class GetElementsArray extends Connect{
                              usl.remove("SortWay");
                          }
                      }
+                     else if (DBType.equals("MSSql") & Limit > 0){
+                         if (Fields!=null){
+                             Sort = Fields.get(0).toString();
+                         }
+                         
+                     }  
                    builder=addUslString(builder,usl);  
                  }
  //**************************************************************************************************************************
@@ -253,6 +279,9 @@ public class GetElementsArray extends Connect{
 //Добавляем количество выбираемых записей
 //*************************************************************************************************************************
                  if (Limit>0){
+                     if (Sort==null & DBType.equals("MSSql")){
+                      builder.append(" ORDER BY (SELECT NULL) ");   
+                     }
                      if (DBType.equals("mySql")){
                         if (Begin>0){
                              builder.append(" Limit ").append(String.valueOf(Begin)).append(",").append(String.valueOf(Limit));

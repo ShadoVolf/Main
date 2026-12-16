@@ -40,7 +40,19 @@ public class RegProgramID extends HttpServlet {
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
 			HashMap echo = (HashMap) inputFromApplet.readObject();
                         programs pr = new programs();
-                        String  t =pr.regProgram(echo);  
+                        String  t;
+                        if (echo.containsKey("Serial")){
+                          if (echo.get("Serial").toString().equals("User")){
+                              t = pr.regUserProgram(echo);
+                          }  
+                          else {
+                             t =pr.regProgram(echo);  
+                          }
+                        }
+                        else {
+                           t =pr.regProgram(echo);  
+                        }
+                         
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);
