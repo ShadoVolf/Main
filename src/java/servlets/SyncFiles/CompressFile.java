@@ -72,31 +72,43 @@ public class CompressFile {
          if (f){
              try {
                  f=WriteToArchiveTable(mask);
-                // отправка файла на другие сервера 
-                 String FileName= pathZip+"\\"+mask+".zip";
-                 File file = new File(FileName);
-                 long Size=file.length();
-                 byte[] fileInArray = new byte[(int)Size];
-                 FileInputStream File_Stream = new FileInputStream(FileName);
-                 File_Stream.read(fileInArray);
-                 File_Stream.close();
-                 HashMap Data = new HashMap();  
-                 Data.put("FileName", mask+".zip");
-                 Data.put("Directory", folderServer);   
-                 Data.put("File", fileInArray);
-                 Send.DataToAllServers(Data, "WriteArhiveFile");
-                //*********************************************************** 
-             } catch (SQLException | FileNotFoundException ex) {
+                // отправка файла на другие сервера
+                //Рассылка вынесена в фоновый поток Archive-replication: раньше
+                //она выполнялась синхронно в обработке WriteFile, и соединения
+                //без таймаутов (Admin.Send.Connect) блокировали ответ клиенту
+                //на недоступных серверах из ServerList - клиент получал ложную
+                //"Ошибка записи на сервер" при успешной записи файла
+                 final String maskF=mask;
+                 new Thread(new Runnable() {
+                     public void run() {
+                         try {
+                             String FileName= pathZip+"\\"+maskF+".zip";
+                             File file = new File(FileName);
+                             long Size=file.length();
+                             byte[] fileInArray = new byte[(int)Size];
+                             FileInputStream File_Stream = new FileInputStream(FileName);
+                             File_Stream.read(fileInArray);
+                             File_Stream.close();
+                             HashMap Data = new HashMap();
+                             Data.put("FileName", maskF+".zip");
+                             Data.put("Directory", folderServer);
+                             Data.put("File", fileInArray);
+                             Send.DataToAllServers(Data, "WriteArhiveFile");
+                         } catch (IOException ex) {
+                             Logger.getLogger(CompressFile.class.getName()).log(Level.SEVERE, null, ex);
+                         }
+                     }
+                 },"Archive-replication").start();
+                //***********************************************************
+             } catch (SQLException ex) {
                  LogError log  = new LogError();
              log.ErrorLog("Ошибка добавления файла "+filename+" в таблицу archive_files ");
              log.ErrorMail("Ошибка добавления файла "+filename+" в таблицу archive_files ");
-             } catch (IOException ex) {
-                Logger.getLogger(CompressFile.class.getName()).log(Level.SEVERE, null, ex);
-            }
+             }
          }
- 
+
         return f;
-    }   
+    }
     
  private boolean WriteToArchiveTable(String mask) throws SQLException{
      boolean f= false;

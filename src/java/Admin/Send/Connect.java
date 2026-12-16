@@ -23,10 +23,15 @@ public class Connect {
                 URL urlServlet = new URL("http",Host,Port,servletpath);
 		URLConnection con = urlServlet.openConnection();
 
-		
 		con.setDoInput(true);
 		con.setDoOutput(true);
 		con.setUseCaches(false);
+		//Таймауты исходящих соединений: раньше они не были заданы, и рассылка
+		//архива (Send.DataToAllServers) на недоступный сервер из ServerList
+		//блокировала поток обработки запроса неограниченно долго - клиент
+		//получал ложную "Ошибку записи на сервер" при успешной записи
+		con.setConnectTimeout(15000);
+		con.setReadTimeout(60000);
 		con.setRequestProperty(
 			"Content-Type",
 			"application/x-java-serialized-object");
