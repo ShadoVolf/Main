@@ -165,9 +165,10 @@ public class Servers {
             String mes="Внимание обнаружено несколько активных серверов типа "+Type;
             Error(mes);      
             }
-            else if (res.isEmpty()){
+            //Сервера FTP из системы убраны: для типа ftp ошибку отсутствия активных серверов не пишем
+            else if (res.isEmpty() && !"ftp".equalsIgnoreCase(Type)){
               String mes="Внимание Не обнаружено активных серверов типа "+Type;
-            Error(mes);    
+            Error(mes);
             }
            data=(HashMap)res.get(0);
         } catch (SQLException ex) {
@@ -186,9 +187,11 @@ public class Servers {
       usl.put("Type", Type);
         try {
             Vector res = t.GetElementsHashMap(usl, null, 0, 0);
-             if (res.isEmpty()){
+             //Сервера FTP из системы убраны: отсутствие серверов типа ftp ошибкой не считается,
+             //проверка для ftp не выполняется (не пишем в ErrorLog и не рассылаем письма)
+             if (res.isEmpty() && !"ftp".equalsIgnoreCase(Type)){
               String mes="Внимание Не обнаружено  серверов типа "+Type;
-            Error(mes);    
+            Error(mes);
             }
         for (int i=0; i<res.size();i++){
             HashMap temp= new HashMap();
