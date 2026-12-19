@@ -48,17 +48,65 @@ public class programs {
                 temp.put("Serial", Serial);
             }
             ID=t.get(temp,"ID");
-            
+
             if (ID==null){
             String mes="Запуск не зарегистрированной программы IP"+IP+"Программа "+Type;
             Error(mes);    
+            }
+            else {
+                //Для текущего ID дополняем недостающие данные регистрации
+                //(Date_Registration, WEB). Все действия с БД выполняются
+                //на сервере, клиент лишь запрашивает свой ID.
+                fillRegistrationDefaults(ID);
             }
         } catch (SQLException ex) {
           String mes="Запуск не зарегистрированной программы IP"+IP+"Программа "+Type;
           Error(mes);
         }
-        
+
         return ID;
+    }
+
+    /**
+     * Дополняет запись программы с указанным ID недостающими данными
+     * регистрации: если Date_Registration пуста - проставляет текущую дату
+     * (yyyy-MM-dd HH:mm:ss), если WEB пуста - проставляет 'JavaHTTP'
+     * (клиент JavaSync_New обращается к серверу по HTTP).
+     * Вызывается для текущего ID при получении ID программы (getProgramID)
+     * и, как следствие, сразу после регистрации новой программы.
+     * Ошибки не прерывают получение ID: неудача дополнения записывается
+     * в лог (например, колонка WEB отсутствует до выполнения
+     * sql/2026-12-19_program_options_id_web_column.sql).
+     */
+    private void fillRegistrationDefaults(String ID){
+        if (ID==null || ID.length()==0){
+            return;
+        }
+        try {
+            GetElementByID t = new GetElementByID("mySql","Program_Options_ID");
+            String Date_Reg=t.get(ID, "Date_Registration", "ID");
+            String WEB=t.get(ID, "WEB", "ID");
+            HashMap data= new HashMap();
+            if (Date_Reg==null || Date_Reg.trim().length()==0){
+                data.put("Date_Registration", ServerDate.getDate("yyyy-MM-dd HH:mm:ss"));
+            }
+            if (WEB==null || WEB.trim().length()==0){
+                data.put("WEB", "JavaHTTP");
+            }
+            if (!data.isEmpty()){
+                HashMap usl= new HashMap();
+                usl.put("ID", ID);
+                SaveIntoBase s = new SaveIntoBase("mySql","Program_Options_ID");
+                s.update(usl, data);
+                Logger.getLogger(programs.class.getName()).log(Level.INFO,
+                        "Program_Options_ID: ID {0} заполнены поля регистрации {1}",
+                        new Object[]{ID, data.keySet().toString()});
+            }
+        } catch (SQLException ex) {
+            Logger.getLogger(programs.class.getName()).log(Level.WARNING,
+                    "Program_Options_ID: не удалось дополнить данные регистрации для ID "
+                    + ID + " (выполнена ли sql-миграция WEB?): " + ex.getMessage());
+        }
     }
     public String getProgramType(String ID){
         GetElementByID t = new GetElementByID("mySql","Program_Options_ID");

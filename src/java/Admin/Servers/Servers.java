@@ -170,7 +170,18 @@ public class Servers {
             Error(mes); 
             
         }
-        return in.getHostName();
+        //Сервер может не иметь адреса в подсети 172.* (тестовый или
+        //облачный сервер). Раньше здесь падал NPE, который ломал
+        //логирование и регистрацию новых программ (Error ->
+        //LogError -> getServerID). Возвращаем имя локального хоста.
+        if (in != null){
+            return in.getHostName();
+        }
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException ex) {
+            return "localhost";
+        }
     }  
     /**
      * 
@@ -187,7 +198,12 @@ public class Servers {
             Error(mes); 
         }
                
-     return in.toString();
+     //Имя хоста может не разрешаться (например, минимальный контейнер):
+        //возвращаем адрес петли вместо NPE.
+        if (in==null){
+            return "127.0.0.1";
+        }
+        return in.toString();
     }
     
   public HashMap getActiveServer(String Type){
