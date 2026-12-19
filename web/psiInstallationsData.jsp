@@ -232,11 +232,14 @@
         HashMap r = (HashMap) installs.get(i);
         String id = nv(r.get("ID"));
         if (id.length() == 0) continue;
+        String serial = nv(r.get("Serial"));
+        // Serial=User - это учётные записи пользователей портала (Type=User),
+        // а не установки синхронизации - в дашборд их не включаем
+        if (serial.equalsIgnoreCase("User")) continue;
         if (instCount > 0) j.append(",");
 
         String type = nv(r.get("Type"));
         String ip = nv(r.get("IP"));
-        String serial = nv(r.get("Serial"));
         String machineType = nv(r.get("Machine_Type"));
         String dateReg = nv(r.get("Date_Registration"));
         String web = nv(r.get("WEB"));
