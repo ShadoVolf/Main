@@ -64,16 +64,24 @@ public class Loging {
         else {
             fromServer = from.toString().equalsIgnoreCase(NPK2ServerConstants.EMAIL);
         }
-        String addres = MailBoxes.addressForLog(temp, fromServer);
-        String subj= temp.get("Type").toString()+" #"+temp.get("ID").toString()+" IP "+temp.get("IP").toString()+" DATE "+temp.get("Date").toString();
-        Mail mm = new Mail();
-        //Отправитель конверта: исходный FROM (установка) если задан,
-        //иначе ящик сервера. SMTP AUTH выполняется ящиком main в Mail.sendText
-        //независимо от From (P Mail Server проверяет только получателя).
-        String sender = (from == null || from.toString().trim().isEmpty()) ? NPK2ServerConstants.EMAIL : from.toString().trim();
-        //Адрес сервера берётся из MailServerConfig; MAIL_SERVER_IP в вызове
-        //сохранён для совместимости
-        t=mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, sender, subj, temp.get("Message").toString());
+        //Сбой отправки письма (нет javax.activation на современных JDK, SMTP
+        //недоступен и т.п.) не должен распространяться на вызывающий сервлет:
+        //раньше исключение из sendText через ErrorLog/Error откатывало ответ
+        //клиенту (HTTP 500 - клиент сообщал "сервер недоступен").
+        try {
+            String addres = MailBoxes.addressForLog(temp, fromServer);
+            String subj= temp.get("Type").toString()+" #"+temp.get("ID").toString()+" IP "+temp.get("IP").toString()+" DATE "+temp.get("Date").toString();
+            Mail mm = new Mail();
+            //Отправитель конверта: исходный FROM (установка) если задан,
+            //иначе ящик сервера. SMTP AUTH выполняется ящиком main в Mail.sendText
+            //независимо от From (P Mail Server проверяет только получателя).
+            String sender = (from == null || from.toString().trim().isEmpty()) ? NPK2ServerConstants.EMAIL : from.toString().trim();
+            //Адрес сервера берётся из MailServerConfig; MAIL_SERVER_IP в вызове
+            //сохранён для совместимости
+            t=mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, sender, subj, temp.get("Message").toString());
+        } catch (Throwable ex) {
+            System.err.println("Loging.LogMail: ошибка отправки письма (журнал/ошибка фиксируются без него): "+ex);
+        }
 
         return t;
     }

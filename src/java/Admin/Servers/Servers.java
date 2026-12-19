@@ -111,6 +111,14 @@ public class Servers {
         } catch (SQLException ex) {
             Logger.getLogger(servlets.service.Servers.class.getName()).log(Level.SEVERE, null, ex);
         }
+     //Раньше Integer.parseInt(ID) при ненайденном сервере бросал NumberFormatException,
+     //который через LogError.ErrorLog ломал ответ клиенту (HTTP 500, клиент сообщал
+     //"сервер недоступен"). Возвращаем 0 вместо падения.
+     if (ID == null || ID.length() == 0){
+         Logger.getLogger(Servers.class.getName()).log(Level.WARNING,
+                 "getServerID: сервер ''{0}'' не найден в ServerList (Type=Aplication), возвращён ID=0", iplocal);
+         return 0;
+     }
      programID = Integer.parseInt(ID);
 
     return programID;

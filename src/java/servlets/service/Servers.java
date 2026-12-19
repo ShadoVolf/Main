@@ -170,6 +170,12 @@ public class Servers {
               String mes="Внимание Не обнаружено активных серверов типа "+Type;
             Error(mes);
             }
+            //Пустой результат (ftp и другие типы без активных серверов) больше не
+            //приводит к IndexOutOfBoundsException на res.get(0): раньше это ломало
+            //ответ Ajax.ActiveServer (HTTP 500) и клиент сообщал "сервер недоступен".
+            if (res.isEmpty()){
+                return data;
+            }
            data=(HashMap)res.get(0);
         } catch (SQLException ex) {
            String mes="Ошибка получения IP адреса  Активного сервера Servers/getActiveServer";

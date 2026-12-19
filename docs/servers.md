@@ -58,11 +58,11 @@
   с ID сервера и пустой HashMap в качестве результата (как раньше на
   ошибочном пути). Диагностика ошибки доступа к БД не изменилась.
 
-### Сопутствующее наблюдение (в этой ветке не исправлялось)
+### Сопутствующее наблюдение
 
-`getServerID()` при отсутствии совпадения имени в `ServerList` оставляет
-`ID = null`, и `Integer.parseInt(null)` бросает `NumberFormatException` —
-отдельная задача при необходимости.
+`getServerID()` при отсутствии совпадения имени в `ServerList` оставлял
+`ID = null`, и `Integer.parseInt(null)` бросал `NumberFormatException` —
+исправлено 2026-12-19 (см. следующий раздел).
 
 ## Изменение 2026-12-18: убрана проверка наличия серверов типа FTP
 
@@ -86,3 +86,50 @@
   список без записи в ErrorLog и без писем; поведение для остальных типов
   серверов не изменилось.
 
+## Изменение 2026-12-19: «javasync пишет, что сервер недоступен» — исправлено падение/зависание цепочки Error()
+
+* **Симптом.** При соединении клиента JavaSync с обновлённым сервером
+  клиент сообщал «сервер недоступен» (варианты: «Apllication servers are
+  not in use», «Ошибка регистрации на сервере», «Опции не загружены»);
+  сервер при этом работал, БД доступна, web-авторизация проходила.
+  Старый вариант сервера до обновления подключался.
+* **Причина.** Первый же запрос клиента, попадавший в диагностическую
+  цепочку `Error()` (незарегистрированная установка или смена IP в
+  `getProgramID`, пустой список серверов и т.п.), ронял или подвешивал
+  ответ сервера вместо его отправки:
+  * `Admin.Servers.Servers.getServerID()` — `Integer.parseInt(null)` →
+    `NumberFormatException` → HTTP 500 (сервер не найден в `ServerList`);
+  * `servlets.service.Servers.getActiveServer()` — `res.get(0)` на пустом
+    результате → `IndexOutOfBoundsException` → HTTP 500 у Ajax.ActiveServer
+    (типы без активных серверов, включая ftp после правки от 2026-12-18);
+  * `Loging.LogMail()` — `javax.activation.DataSource`
+    `ClassNotFoundException` (на JDK 11+ модуль `java.activation` удалён,
+    а jar в `WEB-INF/lib` отсутствовал) → HTTP 500;
+  * устаревший скомпилированный `Mail.class` в `build/web/WEB-INF/classes`
+    (без SMTP-таймаутов, см. `buildSmtpProperties` в src) — недоступный
+    почтовый сервер подвешивал запрос на минуты, клиент разрывал
+    соединение по своему таймауту.
+* **Правки.**
+  * `src/java/Admin/Servers/Servers.java` — `getServerID()` при
+    ненайденном сервере возвращает 0 с предупреждением в журнал вместо
+    исключения;
+  * `src/java/servlets/service/Servers.java` — `getActiveServer()` при
+    пустом результате возвращает пустой `HashMap` вместо падения на
+    `res.get(0)`;
+  * `src/java/servlets/service/Loging.java` — `LogMail()` обёрнут в
+    `try/catch (Throwable)`: сбой письма (нет activation, SMTP недоступен)
+    пишется в журнал сервера и не отменяет ответ клиенту;
+  * `build/web/WEB-INF/lib/activation-1.1.1.jar` — добавлен
+    (зависимость `javax.mail-1.6.1.jar`, на JDK 8 входил в состав JDK);
+  * `build/web/WEB-INF/classes` — перекомпилированы классы, изменённые в
+    этой ветке (`programs`, `Admin.Servers.Servers`, `service.Loging`,
+    `service.Servers`, `Mail`/`MailServerConfig`/`MailBoxes` с
+    SMTP-таймаутами), чтобы деплой из `build/web` не содержал устаревших
+    версий.
+* **Проверка.** Живой прогон клиента `javasync2.JavaSync2` против
+  собранного из ветки сервера (Tomcat + MariaDB): получение списка
+  серверов, `getProgramID` (ответ без 500 и без зависания), регистрация
+  (новый ID, `WEB='JavaHTTP'`, `Date_Registration` заполнены),
+  `LoadOptions`, `getMachineServlet`, циклы синхронизации без ошибок;
+  `ListServers(ftp)`/`ActiveServer(ftp)` — 200 с пустым результатом;
+  JUnit `ProgramsFillDefaultsNGTest` — 6/6 OK.
