@@ -331,6 +331,10 @@
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                         На главную
                     </a>
+                    <a class="btn btn-ghost" href="https://chat.z.ai/s/957d1a75-6744-4809-81fe-d46cf6394310" target="_blank" rel="noopener noreferrer" title="Открыть страницу установок в новой вкладке">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                        Страница установок
+                    </a>
                     <button class="btn btn-ghost" type="button" id="autoBtn">
                         Автообновление: выкл
                     </button>
