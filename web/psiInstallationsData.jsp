@@ -17,6 +17,11 @@
     PythonHTTP - проект TCH2200 (встроенный FastAPI, settings.cfg web_port)
     JavaHTTP   - проект JavaSync_New (встроенный HttpServer, Sync.config WebPort)
 
+  В корне JSON также передаются: порты web-интерфейсов (webPorts) и учётные
+  данные текущего пользователя webLogin (Name и Password из таблицы
+  «пользователи») - дашборд использует их для автовхода в web-интерфейс
+  установки (POST /login) без ручного ввода логина и пароля.
+
   Доступ: только авторизованные пользователи портала (сессия "loginuser",
   AccessLevel <= 10 - как на главной странице index.jsp).
   ============================================================================
@@ -34,7 +39,7 @@
     // PythonHTTP (TCH2200): порт из settings.cfg, ключ web_port (по умолчанию 8000)
     // JavaHTTP (JavaSync_New): порт из Sync.config, ключ WebPort (по умолчанию 8080)
     private static final int WEB_PORT_PYTHONHTTP = 8000;
-    private static final int WEB_PORT_JAVAHTTP = 8080;
+    private static final int WEB_PORT_JAVAHTTP = 18080;
     // Статус клиента в Program_Status считается "свежим" (клиент на связи),
     // если он обновлён не позднее этого числа минут назад.
     private static final long STATUS_FRESH_MINUTES = 10;
@@ -95,6 +100,28 @@
         return;
     }
     response.setHeader("Cache-Control", "no-store");
+
+    // ===== Name и пароль текущего пользователя из таблицы «пользователи» =====
+    // Для автовхода в web-интерфейсы установок: обе синхропрограммы (TCH2200
+    // и JavaSync_New) принимают POST /login с полями username/password и
+    // проверяют ту же таблицу «пользователи», что и вход на сайт.
+    String webUser = "";
+    String webPass = "";
+    try {
+        GetElementsArray tu = new GetElementsArray("mySql", "пользователи");
+        HashMap uusl = new HashMap();
+        uusl.put("ID", String.valueOf(loginuser.getUserID()));
+        Vector ufields = new Vector();
+        ufields.addElement("ID");
+        ufields.addElement("Name");
+        ufields.addElement("Password");
+        Vector users = tu.GetElementsHashMap(uusl, ufields, 0, 1);
+        if (users != null && !users.isEmpty()){
+            HashMap u = (HashMap) users.get(0);
+            webUser = nv(u.get("Name"));
+            webPass = nv(u.get("Password"));
+        }
+    } catch (Exception e) { /* автовход недоступен - откроется форма входа */ }
 
     SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
     long nowMs = System.currentTimeMillis();
@@ -224,6 +251,10 @@
     j.append("\"nowMs\":").append(nowMs).append(",");
     j.append("\"webPorts\":{\"PythonHTTP\":").append(WEB_PORT_PYTHONHTTP)
       .append(",\"JavaHTTP\":").append(WEB_PORT_JAVAHTTP).append("},");
+    // Учётные данные для автовхода в web-интерфейсы установок (тот же логин,
+    // что и на сайте; пустые - автовход недоступен, откроется форма входа)
+    j.append("\"webLogin\":{\"user\":\"").append(jesc(webUser))
+      .append("\",\"pass\":\"").append(jesc(webPass)).append("\"},");
 
     // ---- установки ----
     j.append("\"installations\":[");

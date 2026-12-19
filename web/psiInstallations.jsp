@@ -260,7 +260,8 @@ function cardHtml(i, nowMs) {
   h += '</div>';
   h += '<div class="acts">';
   if (i.webUrl) {
-    h += '<a class="btn" href="' + esc(i.webUrl) + '" target="_blank" rel="noopener">Открыть web установки' +
+    h += '<a class="btn webbtn" data-url="' + esc(i.webUrl) + '" href="' + esc(i.webUrl) + '" target="_blank" rel="noopener"' +
+         ' title="Открыть web-интерфейс установки — автовход под вашей учётной записью портала">Открыть web установки' +
          (i.web ? ' (' + esc(i.web) + ')' : '') + ' &#8599;</a>';
   } else {
     h += '<span style="font-size:11px;color:#64748b">Web-интерфейс не указан (колонка WEB пуста)</span>';
@@ -359,6 +360,52 @@ function toggleAuto() {
   auto = !auto;
   document.getElementById('autoBtn').textContent = auto ? 'Пауза' : 'Продолжить';
 }
+
+// ===== Автовход в web-интерфейс установки =====
+// Синхропрограммы (TCH2200/PythonHTTP и JavaSync_New/JavaHTTP) принимают
+// POST /login с полями username/password и проверяют ту же таблицу
+// «пользователи», что и вход на сайт. Поэтому по клику отправляем форму
+// входа с Name и паролем текущего пользователя портала (webLogin из
+// psiInstallationsData.jsp) - вводить логин и пароль не нужно.
+function openWeb(a) {
+  var wl = (DATA && DATA.webLogin) || {};
+  // учётных данных нет (пустой Name/пароль) - оставляем обычную ссылку:
+  // откроется стандартная форма входа установки
+  if (!wl.user || !wl.pass) return true;
+  var base = a.getAttribute('data-url').replace(/\/+$/, '');
+  var f = document.createElement('form');
+  f.method = 'POST';
+  f.action = base + '/login';
+  f.target = '_blank';
+  f.style.display = 'none';
+  var mk = function(name, value) {
+    var el = document.createElement('input');
+    el.type = 'hidden';
+    el.name = name;
+    el.value = value;
+    f.appendChild(el);
+  };
+  mk('username', wl.user);
+  mk('password', wl.pass);
+  mk('next', '/');
+  document.body.appendChild(f);
+  f.submit();
+  setTimeout(function() { if (f.parentNode) f.parentNode.removeChild(f); }, 0);
+  return false;
+}
+
+// клики по кнопкам «Открыть web установки» (карточки перерисовываются,
+// поэтому слушаем контейнер, а не сами ссылки)
+document.getElementById('instGrid').addEventListener('click', function(e) {
+  var t = e.target;
+  while (t && t !== this) {
+    if (t.className && t.className.indexOf('webbtn') >= 0) {
+      if (openWeb(t) === false) e.preventDefault();
+      return;
+    }
+    t = t.parentNode;
+  }
+});
 
 setInterval(function() { if (auto) loadData(); }, 10000);
 loadData();
