@@ -94,3 +94,19 @@
     background-image: -moz-linear-gradient(-90deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
     background-image: -o-linear-gradient(-90deg,rgba(255,255,255,0.5),rgba(255,255,25,0));
 }
+
+/* Подменю 2-го уровня (Операции -> ПСИ -> Установки) */
+.nav ul ul.subs2 {
+    left:100%;
+    top:0;
+    width:180px;
+}
+
+/* открытый пункт верхнего уровня не должен обрезать вложенное подменю */
+.nav li:hover ul.subs {
+    overflow:visible;
+}
+
+.nav ul.subs > li:hover > ul.subs2 {
+    height:auto;
+}

@@ -117,7 +117,12 @@
     </li>
      <li><a  href="#">Операции</a>
         <ul class="subs">
-            <li><a href="MeasureSelect?Select=1">ПСИ</a></li>
+            <li><a href="MeasureSelect?Select=1">ПСИ</a>
+                <ul class="subs2">
+                    <li><a href="MeasureSelect?Select=1">Журнал ПСИ</a></li>
+                    <li><a href="psiInstallations.jsp">Установки</a></li>
+                </ul>
+            </li>
             <li><a href="marker.jsp">Маркировка</a></li>
                    </ul>
     </li>
