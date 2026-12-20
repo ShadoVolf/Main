@@ -256,6 +256,10 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
         Проверить серверы
       </button>
+      <button class="btn ghost" type="button" id="btnStatusCheck" title="Проверка статуса синхронизации mySQL по каждой таблице (без запуска синхронизации): тип, число строк, статус % по каждому резервному серверу">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Проверка статуса mySQL
+      </button>
       <button class="btn ghost" type="button" id="btnSettings" title="Таблица настроек синхронизации по каждой таблице (таймеры) с возможностью изменения">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         Настройки
@@ -416,6 +420,44 @@
         </table>
       </div>
       <div class="cmpnote">Период — интервал запуска репликации mySQL (slave_servers_list.Sync_Timer), часы; время запуска — ограничение по часам (Start_Time, ЧЧ:мм). Изменения применяются к следующим запускам по таймеру.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Проверка статуса синхронизации mySQL: живой пересчёт по каждой таблице
+     (BDService.TestTable, без запуска синхронизации) -->
+<div class="ovl" id="chkOvl"></div>
+<div class="cmp set" id="chkBox" role="dialog" aria-modal="true">
+  <div class="cmphead">
+    <h2>Проверка статуса синхронизации mySQL</h2>
+    <span class="cmplbl" id="chkTime"></span>
+    <button class="btn sm ghost cls" type="button" id="chkClose">✕ Закрыть</button>
+  </div>
+  <div class="chips" id="chkServers"></div>
+  <div class="settabs" id="chkTabs">
+    <button type="button" class="active" data-tab="chkTabAll">Все таблицы</button>
+    <button type="button" data-tab="chkTabBad">Требуют внимания</button>
+  </div>
+  <div class="setbody">
+    <div class="settab active" id="chkTabAll">
+      <div class="setsec">Статус синхронизации по каждой таблице (bd_sync_tables)</div>
+      <div class="cmpbody">
+        <table>
+          <thead><tr><th>Таблица</th><th>Тип</th><th>Строк</th><th>Изменена на основном</th><th>Статус</th><th>Сервер1</th><th>Сервер2</th><th>Сервер3</th></tr></thead>
+          <tbody id="chkAllBody"><tr><td colspan="8" class="empty">нажмите «Проверка статуса mySQL»</td></tr></tbody>
+        </table>
+      </div>
+      <div class="cmpnote">Проверка пересчитывает статус каждой включённой таблицы тем же методом, что и цикл репликации (BDService.TestTable): число строк на основном сервере, время последнего изменения и фактический процент синхронизации по каждому резервному серверу. Синхронизация НЕ запускается; изменяется только сохранённый статус в bd_sync_tables. Выключенные таблицы (Sync=0) показываются по сохранённым данным без пересчёта.</div>
+    </div>
+    <div class="settab" id="chkTabBad">
+      <div class="setsec">Таблицы с проблемами: не синхронизированы, ошибки, выключены</div>
+      <div class="cmpbody">
+        <table>
+          <thead><tr><th>Таблица</th><th>Тип</th><th>Строк</th><th>Изменена на основном</th><th>Статус</th><th>Сервер1</th><th>Сервер2</th><th>Сервер3</th></tr></thead>
+          <tbody id="chkBadBody"><tr><td colspan="8" class="empty">нажмите «Проверка статуса mySQL»</td></tr></tbody>
+        </table>
+      </div>
+      <div class="cmpnote">Сюда попадают таблицы со статусом ниже 100%, с ошибками пересчёта и выключенные из репликации (Sync=0). Полный список — на вкладке «Все таблицы».</div>
     </div>
   </div>
 </div>
@@ -965,6 +1007,107 @@ function saveTableSetting(i) {
   .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
 }
 
+/* ---------- проверка статуса синхронизации mySQL (без запуска) ---------- */
+var chkData = null;   // последний ответ mode=status_check
+
+function chkBadge(kind, text) {
+  var cls = kind === 'ok' ? 'run' : (kind === 'part' ? 'work' : 'stop');
+  return '<span class="st ' + cls + '">' + text + '</span>';
+}
+
+function chkRow(t) {
+  var kind = t.statusKind || 'err';
+  var status = t.statusKind === 'off' ? chkBadge('stop', 'выключена')
+             : chkBadge(kind, esc(t.status || '—'));
+  return '<tr>'
+    + '<td class="mono">' + esc(t.name) + '</td>'
+    + '<td>' + esc(t.syncType || '—') + '</td>'
+    + '<td class="mono">' + esc(t.rows || '—') + '</td>'
+    + '<td class="mono">' + esc(t.updated || '—') + '</td>'
+    + '<td>' + status + '</td>'
+    + '<td class="mono">' + (t.s1 ? esc(t.s1) : '<span class="empty">—</span>') + '</td>'
+    + '<td class="mono">' + (t.s2 ? esc(t.s2) : '<span class="empty">—</span>') + '</td>'
+    + '<td class="mono">' + (t.s3 ? esc(t.s3) : '<span class="empty">—</span>') + '</td>'
+    + '</tr>';
+}
+
+function renderStatusCheck() {
+  var d = chkData;
+  if (!d) return;
+  var srv = '<span class="chip"><b>основной: ' + esc(d.main ? d.main.ip : '—') + '</b></span>'
+          + '<span class="chip"><b>контрольный: ' + esc(d.control ? d.control.ip : '—') + '</b></span>';
+  for (var i = 0; i < (d.slaves || []).length; i++) {
+    srv += '<span class="chip"><b>резервный: ' + esc(d.slaves[i].ip) + '</b></span>';
+  }
+  srv += '<span class="chip"><b>' + esc(d.summary || '') + '</b></span>';
+  document.getElementById('chkServers').innerHTML = srv;
+
+  var all = '', bad = '', badCnt = 0;
+  for (var k = 0; k < (d.tables || []).length; k++) {
+    var t = d.tables[k];
+    if (/^Ошибка чтения/.test(t.name)) {
+      all += '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">' + esc(t.name) + '</td></tr>';
+      bad += '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">' + esc(t.name) + '</td></tr>';
+      continue;
+    }
+    var row = chkRow(t);
+    all += row;
+    /* «требуют внимания»: не 100%, ошибка, выключена из репликации */
+    if (t.statusKind !== 'ok') { bad += row; badCnt++; }
+  }
+  document.getElementById('chkAllBody').innerHTML =
+    all || '<tr><td colspan="8" class="empty">Таблицы репликации не найдены (bd_sync_tables пуст)</td></tr>';
+  document.getElementById('chkBadBody').innerHTML =
+    bad || '<tr><td colspan="8" class="empty" style="color:#4ade80;font-style:normal">Проблемных таблиц нет: все синхронизированы (100%)</td></tr>';
+}
+
+function openStatusCheck() {
+  document.getElementById('chkBox').classList.add('open');
+  document.getElementById('chkOvl').classList.add('open');
+  document.getElementById('chkTime').textContent = 'проверка выполняется…';
+  document.getElementById('chkServers').innerHTML = '<span class="chip"><b>загрузка…</b></span>';
+  document.getElementById('chkAllBody').innerHTML = '<tr><td colspan="8" class="empty">пересчёт статуса по каждой таблице…</td></tr>';
+  document.getElementById('chkBadBody').innerHTML = '<tr><td colspan="8" class="empty">пересчёт статуса по каждой таблице…</td></tr>';
+  fetch('syncData.jsp?mode=status_check', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d.error) {
+        document.getElementById('chkTime').textContent = 'ошибка';
+        document.getElementById('chkAllBody').innerHTML =
+          '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">' + esc(d.error) + '</td></tr>';
+        document.getElementById('chkBadBody').innerHTML =
+          '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">' + esc(d.error) + '</td></tr>';
+        return;
+      }
+      chkData = d;
+      document.getElementById('chkTime').textContent = 'проверено в ' + new Date().toLocaleTimeString('ru-RU');
+      renderStatusCheck();
+      /* после пересчёта статусов обновляем и основную панель */
+      loadStatus();
+    })
+    .catch(function (e) {
+      document.getElementById('chkTime').textContent = 'ошибка запроса';
+      document.getElementById('chkAllBody').innerHTML =
+        '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">Ошибка запроса: ' + esc(e) + '</td></tr>';
+      document.getElementById('chkBadBody').innerHTML = '';
+    });
+}
+
+function closeStatusCheck() {
+  document.getElementById('chkBox').classList.remove('open');
+  document.getElementById('chkOvl').classList.remove('open');
+}
+
+/* вкладки окна проверки статуса (все / требуют внимания) */
+document.getElementById('chkTabs').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  var all = this.querySelectorAll('button');
+  for (var i = 0; i < all.length; i++) all[i].className = all[i] === b ? 'active' : '';
+  var tabs = document.querySelectorAll('#chkBox .settab');
+  for (var t = 0; t < tabs.length; t++) tabs[t].className = tabs[t].id === b.getAttribute('data-tab') ? 'settab active' : 'settab';
+});
+
 /* ---------- репликация mySQL: управление таблицами bd_sync_tables ---------- */
 /* типы синхронизации bd_sync_tables.SyncType (DB_SYNC_SERVER запускает
    соответствующий метод BDService; назначается автоматически по размеру
@@ -1118,8 +1261,11 @@ document.getElementById('cmpOvl').onclick = closeCompare;
 document.getElementById('btnSettings').onclick = openSettings;
 document.getElementById('setClose').onclick = closeSettings;
 document.getElementById('setOvl').onclick = closeSettings;
+document.getElementById('btnStatusCheck').onclick = openStatusCheck;
+document.getElementById('chkClose').onclick = closeStatusCheck;
+document.getElementById('chkOvl').onclick = closeStatusCheck;
 document.getElementById('btnClearLog').onclick = clearLog;
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeCompare(); closeSettings(); } });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeCompare(); closeSettings(); closeStatusCheck(); } });
 
 document.getElementById('cmpFilt').addEventListener('click', function (e) {
   var b = e.target.closest('button');

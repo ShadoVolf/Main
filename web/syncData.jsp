@@ -92,6 +92,8 @@
 <%@page import="Admin.DB.Sync.MSSQL.SyncLots"%>
 <%@page import="Admin.DB.Sync.MSSQL.LotsCompare"%>
 <%@page import="Admin.DB.Sync.MSSQL.MSSQLStateCheck"%>
+<%@page import="Admin.DB.BDService"%>
+<%@page import="Admin.Servers.ServerDate"%>
 <%@page import="servlets.service.Loging"%>
 <%@page import="java.util.HashMap"%>
 <%@page import="java.util.ArrayList"%>
@@ -693,6 +695,133 @@
                 }
             }
             j.append("]}");
+            out.print(j.toString());
+            return;
+        }
+
+        /* ---- ПРОВЕРКА СТАТУСА СИНХРОНИЗАЦИИ mySQL (кнопка «Проверка статуса mySQL»):
+              живой пересчёт статуса по каждой таблице (BDService.TestTable - тот же
+              метод, что использует цикл репликации DB_SYNC_SERVER, но БЕЗ запуска
+              синхронизации). Результат - по каждой таблице: тип, число строк,
+              время изменения на основном сервере, статус % и время последней
+              синхронизации по каждому резервному серверу. Ничего не изменяет,
+              кроме штатного обновления bd_sync_tables внутри TestTable. ---- */
+        if (mode.equals("status_check")) {
+            StringBuilder j = new StringBuilder(16384);
+            /* лёгкое чтение серверов (без тестов скорости чтения/записи) */
+            ArrayList servList = Servers.listServers("mySql");
+            HashMap mainS = null, control = null;
+            ArrayList slaveList = new ArrayList();
+            for (int i = 0; i < servList.size(); i++) {
+                HashMap s = (HashMap) servList.get(i);
+                if (!"1".equals(nv(s.get("Online")))) continue;
+                String role = nv(s.get("Role"));
+                if (role.equals("Master") && mainS == null) mainS = s;
+                else if (role.equals("Control") && control == null) control = s;
+                else if (role.equals("Slave")) slaveList.add(s);
+            }
+            if (mainS == null || control == null) {
+                out.print("{\"error\":\"Основной или контрольный сервер mySQL не найден (ServerList) - проверка статуса невозможна\"}");
+                return;
+            }
+            j.append("{\"main\":{\"ip\":\"").append(jesc(nv(mainS.get("IP"))))
+              .append("\",\"port\":\"").append(jesc(nv(mainS.get("Port")))).append("\"}");
+            j.append(",\"control\":{\"ip\":\"").append(jesc(nv(control.get("IP"))))
+              .append("\",\"port\":\"").append(jesc(nv(control.get("Port")))).append("\"}");
+            /* резервные серверы проверки */
+            j.append(",\"slaves\":[");
+            for (int i = 0; i < slaveList.size(); i++) {
+                HashMap s = (HashMap) slaveList.get(i);
+                if (i > 0) j.append(",");
+                j.append("{\"ip\":\"").append(jesc(nv(s.get("IP"))))
+                  .append("\",\"port\":\"").append(jesc(nv(s.get("Port")))).append("\"}");
+            }
+            j.append("]");
+            /* список таблиц репликации из bd_sync_tables (Sync=1) в порядке ID */
+            j.append(",\"tables\":[");
+            ArrayList tableRows = new ArrayList();
+            try {
+                GetElementsArray t = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
+                HashMap usl = new HashMap();
+                usl.put("Sort", "ID");
+                tableRows = t.GetArray(usl, null, 0, 0);
+            } catch (Exception e) {
+                j.append("{\"name\":\"Ошибка чтения bd_sync_tables: ").append(jesc(e.toString())).append("\"}");
+                j.append("],\"time\":\"").append(jesc(ServerDate.getDB_STR())).append("\"}");
+                out.print(j.toString());
+                return;
+            }
+            int okTables = 0, partTables = 0, errTables = 0, skipTables = 0;
+            BDService db = new BDService("mySql");
+            for (int i = 0; i < tableRows.size(); i++) {
+                HashMap r = (HashMap) tableRows.get(i);
+                String name = nv(r.get("Table_Name"));
+                if (name.length() == 0) continue;
+                if (i > 0) j.append(",");
+                /* таблицы с выключенной синхронизацией (Sync=0) показываем,
+                   но статус не пересчитываем (не трогаем серверы лишний раз) */
+                if (!"1".equals(nv(r.get("Sync")))) {
+                    skipTables++;
+                    j.append("{\"name\":\"").append(jesc(name))
+                      .append("\",\"sync\":\"0\",\"syncType\":\"").append(jesc(nv(r.get("SyncType"))))
+                      .append("\",\"status\":\"выключена\",\"statusKind\":\"off\"");
+                    for (int sN = 1; sN <= 3; sN++) {
+                        j.append(",\"s").append(sN).append("\":\"")
+                          .append(jesc(serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status"))))).append("\"");
+                    }
+                    j.append("}");
+                    continue;
+                }
+                /* живой пересчёт статуса по каждому слейву (как в цикле
+                   репликации): TestTable обновляет bd_sync_tables и возвращает
+                   фактический процент синхронизации */
+                try {
+                    HashMap res = null;
+                    for (int sl = 0; sl < slaveList.size(); sl++) {
+                        HashMap slave = (HashMap) slaveList.get(sl);
+                        res = db.TestTable(name, slave, mainS, control);
+                    }
+                    String status = "0", kind = "err";
+                    if (res != null && !res.isEmpty()) {
+                        /* статус последнего проверенного слейва */
+                        for (int sN = 3; sN >= 1; sN--) {
+                            Object v = res.get("Server" + sN + "_Sync_Status");
+                            if (v != null) { status = nv(v); break; }
+                        }
+                        double d;
+                        try { d = Double.parseDouble(status.replace(",", ".")); }
+                        catch (NumberFormatException ne) { d = -1; }
+                        if (d >= 100) { kind = "ok"; okTables++; }
+                        else if (d >= 0) { kind = "part"; partTables++; }
+                        else { kind = "err"; errTables++; }
+                    } else {
+                        errTables++;
+                    }
+                    j.append("{\"name\":\"").append(jesc(name))
+                      .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(res == null ? nv(r.get("SyncType")) : nv(res.get("SyncType"))))
+                      .append("\",\"rows\":\"").append(jesc(res == null ? "" : nv(res.get("Row_Count"))))
+                      .append("\",\"updated\":\"").append(jesc(res == null ? "" : nv(res.get("Update_Time"))))
+                      .append("\",\"status\":\"").append(jesc(status)).append("%\",\"statusKind\":\"").append(kind).append("\"");
+                    for (int sN = 1; sN <= 3; sN++) {
+                        j.append(",\"s").append(sN).append("\":\"")
+                          .append(jesc(res == null ? serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status")))
+                                  : serverBrief(nv(res.get("Server" + sN + "_Name")), nv(res.get("Server" + sN + "_Sync_Status"))))).append("\"");
+                    }
+                    j.append("}");
+                } catch (Exception e) {
+                    errTables++;
+                    j.append("{\"name\":\"").append(jesc(name))
+                      .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(nv(r.get("SyncType"))))
+                      .append("\",\"status\":\"ошибка: ").append(jesc(e.toString())).append("\",\"statusKind\":\"err\"}");
+                }
+            }
+            j.append("]");
+            j.append(",\"summary\":\"таблиц: ").append(tableRows.size())
+              .append(", синхронизировано: ").append(okTables)
+              .append(", частично: ").append(partTables)
+              .append(", с ошибками: ").append(errTables)
+              .append(", выключено: ").append(skipTables).append("\"");
+            j.append(",\"time\":\"").append(jesc(ServerDate.getDB_STR())).append("\"}");
             out.print(j.toString());
             return;
         }

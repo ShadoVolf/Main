@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang.StringUtils;
+import servlets.Options.NPK2ServerConstants;
 import servlets.service.Loging;
+import servlets.service.Mail;
+import servlets.service.MailBoxes;
 import Utils.TableList;
 
 /**
@@ -34,7 +37,7 @@ public class DB_SYNC_SERVER implements Runnable{
    private final ArrayList TableSyncData;
    private ArrayList NoTableData;
    private ArrayList log;
-   private BDService db; 
+   private BDService db;
    private ScheduledExecutorService Sheduler;
    public DB_SYNC_SERVER(HashMap main, HashMap control, HashMap slave, ArrayList tableData,ScheduledExecutorService sheduler){
        MainServer=main;
@@ -43,8 +46,8 @@ public class DB_SYNC_SERVER implements Runnable{
        TableSyncData=tableData;
        db= new BDService("mySql");
        Sheduler=sheduler;
-   } 
-   
+   }
+
    public ArrayList getLog(){
        return log;
    }
@@ -57,8 +60,46 @@ public class DB_SYNC_SERVER implements Runnable{
        System.out.println(mes);
        SyncLogHub.log(SyncLogHub.MYSQL, mes);
    }
+   /**
+    * Запись уровня "ошибка": буфер класса + консоль + живой веб-лог
+    * (уровень error - строка подсвечивается красным в панели).
+    */
+   private void log_error(String mes){
+       log.add(mes);
+       System.err.println(mes);
+       SyncLogHub.logError(SyncLogHub.MYSQL, mes);
+   }
+   /**
+    * Запись уровня "предупреждение": буфер класса + консоль + живой веб-лог.
+    */
+   private void log_warn(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       SyncLogHub.logWarn(SyncLogHub.MYSQL, mes);
+   }
+   /**
+    * Письмо-предупреждение в ящик main_warning почтового сервера
+    * (маршрутизация как в MailBoxes: категория warning). Сбой отправки
+    * не влияет на синхронизацию - фиксируется в консоли.
+    * @param subject тема письма / строка лога
+    * @param detail подробности
+    */
+   private void warnMail(String subject, String detail){
+       try {
+           Mail mm = new Mail();
+           boolean sent = mm.sendText(null, MailBoxes.getAddress(MailBoxes.BOX_MAIN_WARNING),
+                   NPK2ServerConstants.EMAIL, subject,
+                   (detail == null || detail.isEmpty() ? subject : subject + "\n\n" + detail));
+           if (!sent && Mail.getLastError() != null && !Mail.getLastError().isEmpty()){
+               System.err.println("DB_SYNC_SERVER: не отправлено предупреждение на почту (" + Mail.getLastError() + ")");
+           }
+       } catch (Throwable t) {
+           // почта недоступна - синхронизация продолжается, предупреждение уже в логах
+           System.err.println("DB_SYNC_SERVER: ошибка отправки предупреждения на почту: " + t.toString());
+       }
+   }
    public void setStatus(String Status){
-       db.setServerSyncStatus(ControlServer, SlaveServer, Status);     
+       db.setServerSyncStatus(ControlServer, SlaveServer, Status);
    }
    public String getStatus(){
        return db.getServerSyncStatus(ControlServer, SlaveServer);
@@ -66,7 +107,11 @@ public class DB_SYNC_SERVER implements Runnable{
 //****************************************************************RUN*******************************************************
     @Override
     public void run() {
-    if (getStatus().equals("Run")){    
+    if (getStatus().equals("Run")){
+       int tableIndex=0;          // номер текущей таблицы (для диагностики места сбоя)
+       int syncErrors=0;          // счётчик ошибок за проход (для итогового письма)
+       int totalTables=TableSyncData.size();
+       String stopTable=null;     // таблица, на которой цикл прервался исключением
        try {
            Iterator it=TableSyncData.iterator();
            NoTableData =  new ArrayList();
@@ -76,6 +121,7 @@ public class DB_SYNC_SERVER implements Runnable{
 log= new ArrayList();
 long start=System.currentTimeMillis();
 log_text("Запущена сихронизация IP "+ SlaveServer.get("IP").toString());
+log_text("Таблиц к синхронизации: "+String.valueOf(totalTables));
 SyncProgress.start(SyncLogHub.MYSQL, "репликация", "запуск для "+SlaveServer.get("IP").toString());
 db.setServerWorkStatus(ControlServer, SlaveServer, true);
 ArrayList TableNames = null;
@@ -83,6 +129,9 @@ ArrayList TableNames = null;
 try {
     TableNames= db.getTablesNames(SlaveServer); // Получаем список таблиц на сервере
 } catch (SQLException ex) {
+    // УСИЛЕНО: раньше исключение только в журнал JVM - в живом логе и веб-
+    // интерфейсе это выглядело как молчаливое завершение после пары таблиц
+    log_error("ОШИБКА чтения списка таблиц сервера "+SlaveServer.get("IP").toString()+": "+ex.toString());
     Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
 }
 // ДОБАВЛЕНО: защита от нечитаемого списка таблиц (раньше - NPE на log.addAll)
@@ -90,6 +139,8 @@ if (TableNames==null){
     log_text("ОШИБКА: не удалось получить список таблиц сервера "+SlaveServer.get("IP").toString()+" - цикл синхронизации прерван");
     db.setServerWorkStatus(ControlServer, SlaveServer, false);
     SyncProgress.error(SyncLogHub.MYSQL, "репликация", "не удалось получить список таблиц сервера "+SlaveServer.get("IP").toString());
+    warnMail("Синхронизация mySQL прервана: не получен список таблиц сервера "+SlaveServer.get("IP").toString(),
+            "Сервер: "+SlaveServer.get("IP").toString()+"\nОшибка чтения списка таблиц - цикл синхронизации прерван.\nПроверьте доступность сервера и права пользователя БД.");
     return;
 }
 log_text("Список таблиц сервера");
@@ -99,8 +150,6 @@ log.addAll(TableNames);
 //*********************************************************************************************
 //Запускаем цикл по всем имеющимся таблицам
 //**************************************************************************************
-int totalTables=TableSyncData.size();
-int tableIndex=0;
 while (it.hasNext()){
     HashMap CurrentTable= (HashMap)it.next();
     String TableName=CurrentTable.get("Table_Name").toString();
@@ -109,7 +158,7 @@ while (it.hasNext()){
     SyncProgress.set(SyncLogHub.MYSQL, "репликация", totalTables>0?(tableIndex-1)*100/totalTables:0,
             "таблица "+TableName+" ("+String.valueOf(tableIndex)+"/"+String.valueOf(totalTables)+")");
     SyncProgress.set(SyncLogHub.MYSQL, TableName, 3, "проверка статуса синхронизации");
-    log_text("Проверка статуса синхронизации таблицы ["+TableName+"]");
+    log_text("["+String.valueOf(tableIndex)+"/"+String.valueOf(totalTables)+"] Проверка статуса синхронизации таблицы ["+TableName+"]");
     boolean isTableExist=false;
     if (TableNames.contains(TableName)){
         isTableExist=true;
@@ -125,7 +174,7 @@ while (it.hasNext()){
           isTableExist=true;
         }
         else {
-           log_text("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере!!!!"); 
+           log_error("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере "+SlaveServer.get("IP").toString()+" и не создана - пропущена"); 
         }
         
     }
@@ -135,14 +184,19 @@ while (it.hasNext()){
             CurrentTable=db.TestTable(CurrentTable.get("Table_Name").toString(),SlaveServer, MainServer, ControlServer);// Проверяем состояние синхронизации таблицы
             ServerNumber=db.getSlaveServerN(TableName, SlaveServer, ControlServer);
         } catch (SQLException ex) {
+            // УСИЛЕНО: раньше исключение глушилось (только журнал JVM) -
+            // CurrentTable оставался без статуса и таблица молча пропускалась
+            log_error("ОШИБКА проверки статуса таблицы ["+TableName+"]: "+ex.toString()+" - таблица пропущена");
+            syncErrors++;
             Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
+            continue;
         }
         // ДОБАВЛЕНО: таблица не привязана к этому Slave в bd_sync_tables -
         // раньше дальше было NPE ("Servernull_Sync_Status")
         if (ServerNumber==null || CurrentTable==null || CurrentTable.isEmpty()
                 || CurrentTable.get("Server"+ServerNumber+"_Sync_Status")==null
                 || CurrentTable.get("SyncType")==null){
-            log_text("Таблица ["+TableName+"] не привязана к серверу "+SlaveServer.get("IP").toString()+" в bd_sync_tables - пропущена");
+            log_warn("ВНИМАНИЕ Таблица ["+TableName+"] не привязана к серверу "+SlaveServer.get("IP").toString()+" в bd_sync_tables - пропущена");
             continue;
         }
         log_text("Статус синхронизации таблицы ["+TableName+"] "+CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString()+" %");
@@ -151,7 +205,8 @@ while (it.hasNext()){
         try {
             SyncStatus=Double.valueOf(CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString());
         } catch (NumberFormatException ex) {
-            log_text("ОШИБКА статуса синхронизации таблицы ["+TableName+"] - пропущена: "+ex.toString());
+            log_error("ОШИБКА статуса синхронизации таблицы ["+TableName+"] ("+CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString()+") - пропущена: "+ex.toString());
+            syncErrors++;
             continue;
         }
         Table ttt = new Table();
@@ -172,20 +227,30 @@ while (it.hasNext()){
             //**************************************************************************************************************      
             while (CurrentTable.get("Work")!=null && CurrentTable.get("Work").toString().equals("1") & count< 10){
                 try {
+                    log_warn("ВНИМАНИЕ Таблица ["+TableName+"] занята (Work=1), ожидание 20 сек (попытка "+String.valueOf(count+1)+" из 10)");
                     Thread.sleep(20000);
                     CurrentTable.put("Work",db.getSyncTableStatus(ControlServer, TableName));
-                    log_text("Ожидание таблицы 20 сек"+TableName);
                 } catch (InterruptedException ex) {
                     Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
                 }
                 count++;
             }
+            if (count>=10 && CurrentTable.get("Work")!=null && CurrentTable.get("Work").toString().equals("1")){
+                // УСИЛЕНО: раньше после 5 минут ожидания таблица молча
+                // пропускалась - в логе не было ни слова, почему
+                log_error("ОШИБКА Таблица ["+TableName+"] занята другим процессом более 5 минут (Work=1) - синхронизация таблицы пропущена");
+                syncErrors++;
+                SyncProgress.error(SyncLogHub.MYSQL, TableName, "таблица занята (Work=1) более 5 минут - пропущена");
+                continue;
+            }
             ArrayList temp_log;
             //******************************************************************************************************************
             //Запускаем синхронизацию в зависимости от установленного типа
             //******************************************************************************************************************
-            SyncProgress.set(SyncLogHub.MYSQL, TableName, 10, "синхронизация "+CurrentTable.get("SyncType").toString());
-            switch (CurrentTable.get("SyncType").toString()){
+            String SyncType=CurrentTable.get("SyncType").toString();
+            log_text("Запуск синхронизации таблицы ["+TableName+"] тип "+SyncType);
+            SyncProgress.set(SyncLogHub.MYSQL, TableName, 10, "синхронизация "+SyncType);
+            switch (SyncType){
                 case ("FULL"):
                     temp_log=db.makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
                     log.addAll(temp_log);
@@ -215,7 +280,24 @@ while (it.hasNext()){
                     temp_log=db.makeRecordIndex(MainServer, ControlServer, SlaveServer, CurrentTable, TableName,1000);
                     log.addAll(temp_log);
                     break;
+                default:
+                    // УСИЛЕНО: неизвестный тип (например, вручную исправленный в
+                    // bd_sync_tables) раньше молча пропускался без синхронизации
+                    log_error("ОШИБКА неизвестный тип синхронизации ["+SyncType+"] таблицы ["+TableName+"] - таблица пропущена (допустимо: FULL, AddRows, AddRowsIndex, BLOB, Record, RecordIndex)");
+                    syncErrors++;
+                    SyncProgress.error(SyncLogHub.MYSQL, TableName, "неизвестный тип синхронизации "+SyncType);
+                    continue;
             }
+            // УСИЛЕНО: методы синхронизации при сбое возвращают null -
+            // раньше addAll(null) кидал NPE и ВЕСЬ цикл обрывался на текущей
+            // таблице без единого сообщения (выглядело как "остановился на 3 таблице")
+            if (temp_log==null){
+                log_error("ОШИБКА синхронизации таблицы ["+TableName+"] (тип "+SyncType+") - метод вернул пустой лог, таблица не синхронизирована");
+                syncErrors++;
+                SyncProgress.error(SyncLogHub.MYSQL, TableName, "сбой синхронизации (тип "+SyncType+")");
+                continue;
+            }
+            log_text("Завершена синхронизация таблицы ["+TableName+"] тип "+SyncType);
             SyncProgress.done(SyncLogHub.MYSQL, TableName);
 
         }
@@ -225,16 +307,35 @@ while (it.hasNext()){
         }
     }
     else {
-        log_text("Таблица "+TableName+" Отсуствует на сервере "+SlaveServer.get("IP").toString());
+        log_warn("ВНИМАНИЕ Таблица ["+TableName+"] отсутствует на сервере "+SlaveServer.get("IP").toString()+" - внесена в список отсутствующих");
         NoTableData.add(TableName);
     }
 }
 db.setServerWorkStatus(ControlServer, SlaveServer, false);
 long stop=System.currentTimeMillis()-start;
+SyncProgress.set(SyncLogHub.MYSQL, "репликация", 100, "завершено за "+String.valueOf(stop/1000)+" сек");
 SyncProgress.done(SyncLogHub.MYSQL, "репликация");
 String server_status=db.getServerSyncStatusValue(ControlServer, SlaveServer);
 db.setServerSyncData(ControlServer, SlaveServer, server_status, String.valueOf(stop));
+log_text("Цикл синхронизации IP "+SlaveServer.get("IP").toString()+" завершён: таблиц "+String.valueOf(totalTables)
+        +", ошибок "+String.valueOf(syncErrors)+", длительность "+String.valueOf(stop)+" мс");
 Loging.DB_LOG(MainServer, ControlServer,"Синхронизация mySQL IP "+SlaveServer.get("IP").toString(), SplitString.ArrayToString(getLog(), "\n"));
+// УСИЛЕНО: сводное письмо в main_warning, если за проход были ошибки или
+// отсутствующие таблицы - раньше о единичных сбоях таблиц узнавали только
+// разбирая детальный журнал
+if (syncErrors>0 || !NoTableData.isEmpty()){
+    StringBuilder warn=new StringBuilder();
+    warn.append("Синхронизация mySQL сервера ").append(SlaveServer.get("IP").toString())
+        .append(" завершена с проблемами: обработано таблиц ").append(totalTables)
+        .append(", ошибок ").append(syncErrors);
+    if (!NoTableData.isEmpty()){
+        warn.append(", отсутствуют на сервере (").append(NoTableData.size()).append("): ");
+        warn.append(StringUtils.join(NoTableData.iterator(), ", "));
+    }
+    warn.append(". Длительность ").append(stop).append(" мс. Детали - в живом логе и журнале db_sync_log.");
+    log_warn(warn.toString());
+    warnMail(warn.toString(), SplitString.ArrayToString(getLog(), "\n"));
+}
 //*****************************************Печать списка отстуствующих таблиц)******************************
 System.out.println("Отсутсвующие на сервере  таблицы "+SlaveServer.get("IP").toString());
 TableList tl = new TableList(2, "#", "Название").sortBy(0).withUnicode(false);
@@ -248,7 +349,28 @@ int count=0;
 tl.print();
 //**************************************************************************************************************
        } catch (SQLException ex) {
+           // УСИЛЕНО: раньше исключение всего цикла уходило только в журнал
+           // JVM - в живом логе веб-интерфейса процесс просто "замолкал"
+           stopTable="таблица #"+String.valueOf(tableIndex)+" из "+String.valueOf(totalTables);
+           String mes="ОШИБКА цикл синхронизации IP "+SlaveServer.get("IP").toString()+" прерван ("+stopTable+"): "+ex.toString();
+           if (log==null){ log=new ArrayList(); }
+           log_error(mes);
+           SyncProgress.error(SyncLogHub.MYSQL, "репликация", "цикл прерван на "+stopTable+": "+ex.toString());
+           db.setServerWorkStatus(ControlServer, SlaveServer, false);
+           warnMail("Синхронизация mySQL прервана: "+SlaveServer.get("IP").toString(), mes);
            Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
+       }
+       catch (Throwable th) {
+           // УСИЛЕНО: любые непредвиденные ошибки (NPE и т.п.) тоже не должны
+           // глушиться - это и есть источник "остановился без комментариев"
+           stopTable="таблица #"+String.valueOf(tableIndex)+" из "+String.valueOf(totalTables);
+           String mes="КРИТИЧЕСКАЯ ОШИБКА цикл синхронизации IP "+SlaveServer.get("IP").toString()+" прерван ("+stopTable+"): "+th.toString();
+           if (log==null){ log=new ArrayList(); }
+           log_error(mes);
+           SyncProgress.error(SyncLogHub.MYSQL, "репликация", "цикл прерван на "+stopTable+": "+th.toString());
+           try { db.setServerWorkStatus(ControlServer, SlaveServer, false); } catch (Throwable ignore) {}
+           warnMail("Синхронизация mySQL прервана: "+SlaveServer.get("IP").toString(), mes);
+           Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, th);
        }
     }
     else {
