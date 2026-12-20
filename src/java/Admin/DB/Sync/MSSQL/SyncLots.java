@@ -149,6 +149,60 @@ public class SyncLots {
    private static final int LOG_DELETE_DETAIL_LIMIT = 100;
 
    /**
+    * Слияние строки mySQL (LotRK) со строкой MSSQL (ИзвещенияЗаказыНомераИзделий),
+    * существующей с тем же первичным ключом. MSSQL - источник истины БЕЗ ИСКЛЮЧЕНИЙ:
+    * при любом отличии значения колонки (в том числе ПУСТОЕ извещение в MSSQL)
+    * в mySQL записывается значение MSSQL - после синхронизации значения колонок
+    * обеих таблиц совпадают. Пустое/null/"0" извещение MSSQL записывается в mySQL
+    * как "0" (конвенция LotRK: "0" = извещения нет); Use при null в MSSQL - "0".
+    *
+    * Метод чистый (без БД и логов) - покрыт юнит-тестами SyncLotsMergeTest.
+    * @param myRow строка mySQL (модифицируется): ID, LotCode, Numbers, Use, Извещение
+    * @param rqRow строка MSSQL: Код, КодПартииЗаказаRQ, НомераИзделий, Включить, КодПартииИзвещенияRQ
+    * @return true - строка изменена (нужно добавить в UPDATE_SQL)
+    */
+   static boolean mergeMySQLRowFromRQ(HashMap myRow, HashMap rqRow){
+       boolean changed=false;
+       //---- извещение: любое отличие -> значение MSSQL (пустое -> "0") ----
+       String rqNotice = rqRow.get("КодПартииИзвещенияRQ")==null ? "" : rqRow.get("КодПартииИзвещенияRQ").toString().trim();
+       if (rqNotice.equals("0")){ rqNotice=""; }
+       String myNotice = myRow.get("Извещение")==null ? "" : myRow.get("Извещение").toString().trim();
+       if (myNotice.equals("0")){ myNotice=""; }
+       if (!rqNotice.equals(myNotice)){
+           myRow.put("Извещение", rqNotice.isEmpty() ? "0" : rqNotice);
+           changed=true;
+       }
+       //---- флаг включения: Включить -> Use (null в MSSQL = "0") ----
+       String rqUse = rqRow.get("Включить")==null ? "0" : rqRow.get("Включить").toString().trim();
+       String myUse = myRow.get("Use")==null ? "" : myRow.get("Use").toString().trim();
+       if (!rqUse.equals(myUse)){
+           myRow.put("Use", rqUse);
+           changed=true;
+       }
+       //---- код партии заказа ----
+       String rqLot = rqRow.get("КодПартииЗаказаRQ")==null ? "" : rqRow.get("КодПартииЗаказаRQ").toString().trim();
+       String myLot = myRow.get("LotCode")==null ? "" : myRow.get("LotCode").toString().trim();
+       if (!rqLot.equals(myLot)){
+           myRow.put("LotCode", rqLot);
+           changed=true;
+       }
+       //---- номера изделий (пустой набор в MSSQL тоже переносится) ----
+       String rqNumbers = rqRow.get("НомераИзделий")==null ? "" : rqRow.get("НомераИзделий").toString();
+       String myNumbers = myRow.get("Numbers")==null ? "" : myRow.get("Numbers").toString();
+       if (!rqNumbers.equals(myNumbers)){
+           myRow.put("Numbers", rqNumbers);
+           changed=true;
+       }
+       return changed;
+   }
+
+   /** Нормализованное извещение mySQL для записи в MSSQL: пустое/"0" -> "0" ("0" = извещения нет). */
+   static String noticeForRQ(Object myNotice){
+       String s = myNotice==null ? "" : myNotice.toString().trim();
+       return (s.isEmpty() || s.equals("0")) ? "0" : s;
+   }
+
+   /**
     * Предупреждение о дубликатах/пропусках дубликатов: живой лог (уровень
     * "предупреждение") + письмо в ящик main_warning почтового сервера
     * (категория warning, как в MailBoxes). Сбой отправки почты не влияет
@@ -630,45 +684,15 @@ public class SyncLots {
                //Проверяем на наличие кода партии заказа
                if (!lotCodeJunk){
                  //**************************************************************************************
-                 // ИЗМЕНЕНО (приоритет MSSQL): при ЛЮБОМ отличии значения колонки в mySQL от MSSQL
-                 // берём данные MSSQL и меняем в mySQL - по колонке извещение (КодПартииИзвещенияRQ),
-                 // коду партии (КодПартииЗаказаRQ), номерам изделий (НомераИзделий) и флагу Включить.
-                 // Раньше строка mySQL обновлялась только если в MSSQL стоял реальный код извещения
-                 // (не "0") - отличия номеров и кода партии без извещения молчали и не исправлялись.
-                 // Пустое и "0" извещение MSSQL считается "нет извещения": строка с реальным
-                 // извещением в mySQL при пустом в MSSQL НЕ затирается (в MSSQL данных нет).
+                 // ИЗМЕНЕНО (уточнение постановки): MSSQL - источник истины БЕЗ ИСКЛЮЧЕНИЙ.
+                 // При любом отличии значения колонки (извещение, флаг Включить, код партии,
+                 // номера) в mySQL записывается значение MSSQL - в том числе ПУСТОЕ извещение
+                 // (пустое/"0" в mySQL пишется как "0"). Раньше пустое извещение MSSQL не
+                 // затирало реальное извещение mySQL - значения таблиц после синхронизации
+                 // могли расходиться. Логика вынесена в mergeMySQLRowFromRQ (юнит-тесты).
                  //**************************************************************************************
-                String myNotice = temp.get("Извещение")==null ? "" : temp.get("Извещение").toString().trim();
-                if (myNotice.equals("0")){ myNotice=""; }
-                String rqNotice = tempRQ.get("КодПартииИзвещенияRQ")==null ? "" : tempRQ.get("КодПартииИзвещенияRQ").toString().trim();
-                if (rqNotice.equals("0")){ rqNotice=""; }
-                if (!rqNotice.isEmpty() && !rqNotice.equals(myNotice)){
-                    // в MSSQL есть реальное извещение и оно отличается -> берём из MSSQL
-                    temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
-                    ex_up=true;
-                }
-                if (tempRQ.get("Включить")!=null){
-                    String rqUse=tempRQ.get("Включить").toString();
-                    String myUse=temp.get("Use")==null?"":temp.get("Use").toString();
-                    if (!myUse.equals(rqUse)){
-                        temp.put("Use", rqUse);
-                        ex_up=true;
-                    }
-                }
-                //Проверяем одиноковость содеожимого колонок код заказа и номера
-                String rqLot = tempRQ.get("КодПартииЗаказаRQ")==null?"":tempRQ.get("КодПартииЗаказаRQ").toString();
-                if (!lotCode.equals(rqLot)){
-                    temp.put("LotCode", rqLot);
-                    ex_up = true;
-                }
-                String rqNumbers = tempRQ.get("НомераИзделий")==null?"":tempRQ.get("НомераИзделий").toString();
-                String myNumbers = temp.get("Numbers")==null?"":temp.get("Numbers").toString();
-                if (!myNumbers.isEmpty() && !myNumbers.equals(rqNumbers)){
-                    temp.put("Numbers", rqNumbers);
-                    ex_up = true;
-                }
-        
-                   ex=true;
+                 ex_up=mergeMySQLRowFromRQ(temp, tempRQ);
+                 ex=true;
                }
                else {
                    //ИСПРАВЛЕНО: строки, отсутствующие в RQ, удалялись из mySQL даже
@@ -694,6 +718,13 @@ public class SyncLots {
                      temp2.put("КодПартииЗаказаRQ",lotCode);
                      temp2.put("НомераИзделий", temp.get("Numbers")==null?"":temp.get("Numbers").toString());
                      temp2.put("Количество", temp.get("Count")==null?"0":temp.get("Count").toString());
+                     // ИЗМЕНЕНО: новая строка копируется в MSSQL ЦЕЛИКОМ - включая
+                     // извещение (Извещение -> КодПартииИзвещенияRQ, пустое/"0" -> "0")
+                     // и флаг включения (Use -> Включить, null -> "0"). Раньше эти
+                     // колонки не переносились, и строка появлялась в MSSQL с
+                     // обнуленным извещением - таблицы расходились уже при копировании.
+                     temp2.put("КодПартииИзвещенияRQ", noticeForRQ(temp.get("Извещение")));
+                     temp2.put("Включить", temp.get("Use")==null ? "0" : temp.get("Use").toString());
                      New_RQ_Data.add(temp2);
                   }
               }
@@ -789,9 +820,15 @@ public class SyncLots {
                        temp2.put("Nomeklature","");
                    }
                    temp2.put("_Date",ServerDate.get());
-                   temp2.put("Use","0");
+                   // ИЗМЕНЕНО: новые строки переносятся из MSSQL ЦЕЛИКОМ - извещение
+                   // (КодПартииИзвещенияRQ -> Извещение, пустое -> "0" по конвенции
+                   // LotRK) и флаг включения (Включить -> Use, null -> "0").
+                   // Раньше здесь стояли захардкоженные "0": извещение и флаг из
+                   // MSSQL терялись при копировании, таблицы расходились с первого
+                   // цикла, а "лечение" приходило только следующим проходом.
+                   temp2.put("Use", tempRQ.get("Включить")==null ? "0" : tempRQ.get("Включить").toString());
                    temp2.put("Notice","");
-                   temp2.put("Извещение","0");
+                   temp2.put("Извещение", noticeForRQ(tempRQ.get("КодПартииИзвещенияRQ")));
                    temp2.put("Protokol_ID","0");
                    New_SQL_Data.add(temp2);
                } catch (SQLException ex) {
