@@ -379,6 +379,28 @@
         return j.toString();
     }
 
+    /* контрольный сервер mySQL из ServerList (ЛЁГКОЕ чтение, один SELECT).
+       ИСПРАВЛЕНО: раньше mode=status и mode=log вызывали getMYSQLServers(),
+       который для КАЖДОГО сервера выполняет тест скорости чтения/записи
+       (запись в таблицу test) - при опросе каждые 5 секунд это лишняя
+       нагрузка и задержки, из-за которых статус мог не успевать загружаться
+       ("таблицы настроек не отображаются"). Тесты скорости остаются в
+       mode=servers (кнопка «Проверить серверы»). */
+    private static HashMap controlServerLight() {
+        try {
+            ArrayList all = Servers.listServers("mySql");
+            for (int i = 0; i < all.size(); i++) {
+                HashMap s = (HashMap) all.get(i);
+                if ("1".equals(nv(s.get("Online"))) && "Control".equals(nv(s.get("Role")))) {
+                    return s;
+                }
+            }
+        } catch (Throwable t) {
+            /* список серверов недоступен */
+        }
+        return null;
+    }
+
     /* общий статус mySQL одной строкой: серверы online по ролям + состояние репликации */
     private static String buildMysqlSummary(HashMap control) {
         try {
@@ -493,12 +515,13 @@
 
         /* ---- живой лог: последние записи обоих журналов + live-записи ---- */
         if (mode.equals("log")) {
-            HashMap ctrlH = (HashMap) new Servers().getMYSQLServers().get("Control");
-            if (ctrlH == null) {
+            /* ЛЁГКОЕ чтение контрольного сервера: без тестов скорости
+               (getMYSQLServers тестировал каждый сервер при каждом опросе) */
+            HashMap control = controlServerLight();
+            if (control == null) {
                 out.print("{\"error\":\"Контрольный сервер mySQL не найден (ServerList)\"}");
                 return;
             }
-            HashMap control = (HashMap) ctrlH.get("Server");
             StringBuilder j = new StringBuilder(16384);
             j.append("{\"mysql\":");
             appendLog(j, "db_sync_log", control, 100, SyncLogHub.getDbMark(SyncLogHub.MYSQL));
@@ -527,12 +550,14 @@
 
         /* ---- статус: слейвы mySQL + таблицы MSSQL ---- */
         if (mode.equals("status")) {
-            HashMap ctrlH = (HashMap) new Servers().getMYSQLServers().get("Control");
-            if (ctrlH == null) {
+            /* ЛЁГКОЕ чтение контрольного сервера: без тестов скорости
+               (getMYSQLServers тестировал каждый сервер при каждом опросе
+               каждые 5 секунд - статус не успевал загружаться) */
+            HashMap control = controlServerLight();
+            if (control == null) {
                 out.print("{\"error\":\"Контрольный сервер mySQL не найден (ServerList)\"}");
                 return;
             }
-            HashMap control = (HashMap) ctrlH.get("Server");
             StringBuilder j = new StringBuilder(16384);
             j.append("{\"who\":\"").append(jesc(loginuser.getFName() + " " + loginuser.getName())).append("\"");
 

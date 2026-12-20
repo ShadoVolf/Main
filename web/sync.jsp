@@ -185,11 +185,22 @@
   .set .in:focus { outline:1px solid #1d4ed8; }
   /* select типа синхронизации в настройках mySQL */
   .set .typein { width:auto; min-width:190px; padding:5px 8px; font-size:11.5px; }
-  /* таблицы настроек всегда занимают всю ширину области прокрутки:
-     у .cmpbody (общий класс с модалью сравнения) ширина не была задана явно -
-     в некоторых браузерах/масштабах контент сжимался в одну строку */
-  .set .cmpbody { width:auto; overflow-x:auto; }
+  /* ИСПРАВЛЕНО (не отображались таблицы настроек): у модалки .cmp жёсткий
+     max-height:92vh, а вклад настроек складывал три таблицы одну под другой.
+     При переполнении flex СЖИМАЛ блоки с таблицами (нет min-height:0) - вторая
+     и третья таблицы превращались в полоску высотой несколько пикселей.
+     Теперь каждая таблица на своей вкладке, показывается одна вкладка. */
+  .set .cmpbody { width:auto; overflow-x:auto; min-height:0; flex:0 1 auto; }
   .set .cmpbody > table { width:100%; table-layout:auto; }
+  .set .setbody { flex:1 1 auto; min-height:0; overflow:auto; display:flex; flex-direction:column; }
+  /* вкладки настроек */
+  .settabs { display:flex; flex-wrap:wrap; gap:4px; padding:10px 18px 0; border-bottom:1px solid #334155; }
+  .settabs button { border:none; background:transparent; color:#8fa3bf; font-size:12px; font-weight:700; padding:8px 13px; border-radius:8px 8px 0 0; cursor:pointer; font-family:inherit; border-bottom:2px solid transparent; }
+  .settabs button:hover { color:#e2e8f0; }
+  .settabs button.active { color:#7dd3fc; border-bottom-color:#1d4ed8; background:#0f172a; }
+  .settab { display:none; padding-top:2px; }
+  .settab.active { display:block; }
+  .settab .cmpbody { margin-top:10px; }
 
   @media (max-width: 900px) {
     .cols { grid-template-columns: 1fr; }
@@ -366,28 +377,47 @@
     <button class="btn sm ghost cls" type="button" id="setClose">✕ Закрыть</button>
   </div>
   <div class="chips" id="setMysqlSum"></div>
-  <div class="setsec">MSSQL → mySQL (synctablesrq) — таймер запуска по таблицам, минуты</div>
-  <div class="cmpbody">
-    <table>
-      <thead><tr><th>Таблица</th><th>Таймер, мин</th><th>Статус</th><th>Выполнение</th><th>Синхр., %</th><th></th></tr></thead>
-      <tbody id="setTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
-    </table>
+  <!-- ИЗМЕНЕНО: три таблицы настроек разнесены по отдельным вкладкам.
+       Раньше они шли одна под другой внутри модалки с max-height:92vh -
+       при реальном количестве строк flex сжимал вторую и третью таблицы
+       почти в ноль ("не отображаются"), а длинная модалка не влезала на экран. -->
+  <div class="settabs" id="setTabs">
+    <button type="button" class="active" data-tab="setTabSql">MSSQL → mySQL (synctablesrq)</button>
+    <button type="button" data-tab="setTabMy">Репликация mySQL (bd_sync_tables)</button>
+    <button type="button" data-tab="setTabSlaves">Резервные серверы (slave_servers_list)</button>
   </div>
-  <div class="setsec">Репликация mySQL (bd_sync_tables) — тип синхронизации, включение таблиц, force и принудительная синхронизация</div>
-  <div class="cmpbody">
-    <table>
-      <thead><tr><th>Таблица</th><th>Тип синхронизации</th><th>Синхронизация</th><th>Строк</th><th>Серверы (статус, %)</th><th>Управление</th></tr></thead>
-      <tbody id="setMyTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
-    </table>
+  <div class="setbody">
+    <div class="settab active" id="setTabSql">
+      <div class="setsec">Таймер запуска по таблицам, минуты</div>
+      <div class="cmpbody">
+        <table>
+          <thead><tr><th>Таблица</th><th>Таймер, мин</th><th>Статус</th><th>Выполнение</th><th>Синхр., %</th><th></th></tr></thead>
+          <tbody id="setTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="cmpnote">Таймер — период запуска синхронизации таблицы (synctablesrq.Timer), минуты. Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы.</div>
+    </div>
+    <div class="settab" id="setTabMy">
+      <div class="setsec">Тип синхронизации, включение таблиц, force и принудительная синхронизация</div>
+      <div class="cmpbody">
+        <table>
+          <thead><tr><th>Таблица</th><th>Тип синхронизации</th><th>Синхронизация</th><th>Строк</th><th>Серверы (статус, %)</th><th>Управление</th></tr></thead>
+          <tbody id="setMyTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="cmpnote">Тип синхронизации (bd_sync_tables.SyncType) определяет метод переноса при репликации mySQL: FULL — полная замена, AddRows/AddRowsIndex — добавление новых строк, BLOB — строки с BLOB-полями, Record/RecordIndex — построчное сравнение. Флажок «force» (bd_sync_tables.Force) — разовая принудительная синхронизация при следующем проходе независимо от статуса 100% (флаг снимается при запуске). Флажок «Синхронизация» включает/исключает таблицу из репликации (bd_sync_tables.Sync).</div>
+    </div>
+    <div class="settab" id="setTabSlaves">
+      <div class="setsec">Периодичность, часы и время запуска</div>
+      <div class="cmpbody">
+        <table>
+          <thead><tr><th>Сервер</th><th>IP</th><th>Период, ч</th><th>Время запуска (ЧЧ:мм)</th><th>Репликация</th><th></th></tr></thead>
+          <tbody id="setSlavesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="cmpnote">Период — интервал запуска репликации mySQL (slave_servers_list.Sync_Timer), часы; время запуска — ограничение по часам (Start_Time, ЧЧ:мм). Изменения применяются к следующим запускам по таймеру.</div>
+    </div>
   </div>
-  <div class="setsec">Репликация mySQL (slave_servers_list) — периодичность, часы и время запуска</div>
-  <div class="cmpbody">
-    <table>
-      <thead><tr><th>Сервер</th><th>IP</th><th>Период, ч</th><th>Время запуска (ЧЧ:мм)</th><th>Репликация</th><th></th></tr></thead>
-      <tbody id="setSlavesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
-    </table>
-  </div>
-  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы. Тип синхронизации (bd_sync_tables.SyncType) определяет метод переноса при репликации mySQL: FULL — полная замена, AddRows/AddRowsIndex — добавление новых строк, BLOB — строки с BLOB-полями, Record/RecordIndex — построчное сравнение. Флажок «force» (bd_sync_tables.Force) — разовая принудительная синхронизация при следующем проходе независимо от статуса 100% (флаг снимается при запуске). Флажок «Синхронизация» включает/исключает таблицу из репликации (bd_sync_tables.Sync).</div>
 </div>
 
 <script>
@@ -869,11 +899,24 @@ function openSettings() {
   document.getElementById('setOvl').classList.add('open');
   document.getElementById('setTime').textContent = new Date().toLocaleTimeString('ru-RU');
   document.getElementById('setMysqlSum').innerHTML =
-    '<span class="chip"><b>' + esc(lastStatus.mysqlSummary || '—') + '</b></span>';
+    '<span class="chip"><b>' + esc(lastStatus.mysqlSummary || '—') + '</b></span>'
+    /* при ошибке чтения таблицы строка с текстом ошибки попадает в список
+       с пустыми полями - показываем её заметно, а не как обычную строку */
+    + (lastStatus.error ? '<span class="chip om"><b>' + esc(lastStatus.error) + '</b></span>' : '');
   buildSetTables();
   buildSetMyTables();
   buildSetSlaves();
 }
+
+/* переключение вкладок настроек (каждая таблица - на своей вкладке) */
+document.getElementById('setTabs').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  var all = this.querySelectorAll('button');
+  for (var i = 0; i < all.length; i++) all[i].className = all[i] === b ? 'active' : '';
+  var tabs = document.querySelectorAll('.settab');
+  for (var t = 0; t < tabs.length; t++) tabs[t].className = tabs[t].id === b.getAttribute('data-tab') ? 'settab active' : 'settab';
+});
 
 function closeSettings() {
   document.getElementById('setBox').classList.remove('open');
@@ -885,6 +928,11 @@ function buildSetTables() {
   var h = '';
   for (var i = 0; i < setTables.length; i++) {
     var t = setTables[i];
+    /* строка-ошибка чтения таблицы: показываем на всю ширину, видно сразу */
+    if (/^Ошибка чтения/.test(t.name)) {
+      h += '<tr><td colspan="6" class="empty" style="white-space:normal;max-width:none">' + esc(t.name) + '</td></tr>';
+      continue;
+    }
     var isRun = String(t.status).toLowerCase() === 'run';
     h += '<tr>'
       + '<td class="mono">' + esc(t.name) + '</td>'
@@ -936,6 +984,11 @@ function buildSetMyTables() {
   for (var i = 0; i < setMyTables.length; i++) {
     var t = setMyTables[i];
     if (!t.name) continue;
+    /* строка-ошибка чтения таблицы: показываем на всю ширину, видно сразу */
+    if (/^Ошибка чтения/.test(t.name)) {
+      h += '<tr><td colspan="6" class="empty" style="white-space:normal;max-width:none">' + esc(t.name) + '</td></tr>';
+      continue;
+    }
     var on = String(t.sync) === '1';
     var work = String(t.work) === '1';
     var forced = String(t.force) === '1';
