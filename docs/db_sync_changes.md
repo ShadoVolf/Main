@@ -386,3 +386,36 @@ SQLException в `insertByBlockPR`, цикл синхронизации прер�
   (порядок), `web/sync.jsp` (бары, строка статуса, очистка лога, настройки),
   `web/syncData.jsp` (mode=progress, mysqlSummary, clear_log,
   save_table_settings, save_mysql_settings, check_dups all), `docs/*`.
+
+## 21. Исправление деплоя итерации 3: syncData.jsp не компилировался на сервере
+
+**Симптом:** страница «Синхронизация БД» после обновления JSP-файлов висела
+на «загрузка…», в логе Tomcat — `Unable to compile class for JSP:
+SyncProgress cannot be resolved`.
+
+**Причина:** на сервере обновили только JSP-файлы, без перекомпиляции
+классов. Новый `syncData.jsp` ссылался на новый класс
+`Admin.DB.Sync.SyncProgress` и новый метод `SyncLogHub.clearAll` — их в
+развернутых `WEB-INF/classes` нет, JSP-компиляция падала целиком, страница
+не отдавала даже статус/лог.
+
+**Исправление (двойная защита):**
+1. Все обращения JSP к `SyncProgress` переведены на рефлексию
+   (`progressSnapshot/progressNotice/progressChecks/progressPutNotice/
+   progressPutCheck/progressClearNotices`): страница компилируется и
+   работает при любом деплое — если класс ещё не развернут, разделы
+   прогресса/сводок возвращают пустые данные, остальной функционал
+   (статус, лог, сравнение, диагностики, настройка) не затронут.
+   `clear_log` использует `SyncLogHub.clear(channel)` (есть и в старой
+   версии класса), очистка работает всегда.
+2. В репозиторий собраны и закоммичены готовые артефакты деплоя:
+   перекомпилированные классы в `build/web/WEB-INF/classes` (пакеты
+   Admin.DB.Sync целиком + SaveIntoBase, GetElementsArray - их старые
+   версии в build не содержали методов итераций 1-2) и обновленный
+   `dist/Main.war` (все классы синхронизации + sync.jsp/syncData.jsp).
+   Скрипт сборки: `scripts/build_deploy_artifacts.sh` (вне репозитория).
+
+**Как обновлять на сервере:** деплой `dist/Main.war` целиком (или классы
+`WEB-INF/classes` + JSP вместе). JSP-файлы без обновления классов больше
+не ломают страницу, но разделы прогресса и сводок начнут показывать
+данные только после развертывания новых классов.

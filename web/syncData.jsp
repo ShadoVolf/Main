@@ -167,12 +167,72 @@
         return j.toString();
     }
 
+    /* ------------------------------------------------------------------
+       Вызовы SyncProgress (новый класс итерации 3) выполняются через
+       рефлексию: syncData.jsp компилируется и работает даже если на
+       сервере обновлены только JSP-файлы, а классы не перекомпилированы.
+       Пока класса SyncProgress нет в WEB-INF/classes, разделы прогресса и
+       сводок возвращают пустые данные; остальной функционал (статус, лог,
+       сравнение, диагностики) не затронут.
+       ------------------------------------------------------------------ */
+    private static ArrayList progressSnapshot(String channel) {
+        try {
+            Class cls = Class.forName("Admin.DB.Sync.SyncProgress");
+            Object r = cls.getMethod("snapshot", String.class).invoke(null, channel);
+            return (r instanceof ArrayList) ? (ArrayList) r : new ArrayList();
+        } catch (Throwable t) {
+            return new ArrayList();
+        }
+    }
+
+    private static String progressNotice(String channel) {
+        try {
+            Class cls = Class.forName("Admin.DB.Sync.SyncProgress");
+            Object r = cls.getMethod("getNotice", String.class).invoke(null, channel);
+            return (r instanceof String) ? (String) r : "";
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static HashMap progressChecks() {
+        try {
+            Class cls = Class.forName("Admin.DB.Sync.SyncProgress");
+            Object r = cls.getMethod("snapshotChecks", new Class[0]).invoke(null);
+            return (r instanceof HashMap) ? (HashMap) r : new HashMap();
+        } catch (Throwable t) {
+            return new HashMap();
+        }
+    }
+
+    private static void progressCall(String method, Class[] sig, Object[] args) {
+        try {
+            Class cls = Class.forName("Admin.DB.Sync.SyncProgress");
+            cls.getMethod(method, sig).invoke(null, args);
+        } catch (Throwable t) {
+            /* класс не развёрнут - краткие сводки недоступны до обновления классов */
+        }
+    }
+
+    private static void progressPutNotice(String channel, String text) {
+        progressCall("putNotice", new Class[]{String.class, String.class}, new Object[]{channel, text});
+    }
+
+    private static void progressPutCheck(String table, String brief, boolean ok) {
+        progressCall("putCheck", new Class[]{String.class, String.class, boolean.class},
+                new Object[]{table, brief, Boolean.valueOf(ok)});
+    }
+
+    private static void progressClearNotices() {
+        progressCall("clearNotices", new Class[0], new Object[0]);
+    }
+
     /* прогресс синхронизации одного канала (SyncProgress, память JVM) */
     private static String appendProgress(String channel) {
         StringBuilder j = new StringBuilder(1024);
         j.append("[");
         try {
-            ArrayList recs = Admin.DB.Sync.SyncProgress.snapshot(channel);
+            ArrayList recs = progressSnapshot(channel);
             for (int i = 0; i < recs.size(); i++) {
                 HashMap r = (HashMap) recs.get(i);
                 if (i > 0) j.append(",");
@@ -194,7 +254,7 @@
 
     /* краткие сводки диагностик одного канала для строки статуса */
     private static String appendNotice(String channel) {
-        String n = Admin.DB.Sync.SyncProgress.getNotice(channel);
+        String n = progressNotice(channel);
         return n == null ? "" : n;
     }
 
@@ -202,7 +262,7 @@
     private static String appendChecks() {
         StringBuilder j = new StringBuilder(1024);
         j.append("{\"checks\":{");
-        HashMap checks = Admin.DB.Sync.SyncProgress.snapshotChecks();
+        HashMap checks = progressChecks();
         Object time = checks.get("__time");
         boolean first = true;
         java.util.Iterator it = checks.keySet().iterator();
@@ -527,8 +587,11 @@
 
         /* ---- очистка живого лога (память JVM; журналы БД не трогаем) ---- */
         if (action.equals("clear_log")) {
-            SyncLogHub.clearAll();
-            Admin.DB.Sync.SyncProgress.clearNotices();
+            /* clear(String) есть и в старой версии класса - очистка работает
+               при любом деплое; clearAll не используется напрямую */
+            SyncLogHub.clear(SyncLogHub.MYSQL);
+            SyncLogHub.clear(SyncLogHub.MSSQL);
+            progressClearNotices();
             Loging.DB_LOG(mainS, control, "Очистка живого лога (" + who + ")",
                     "Буферы живого лога (SyncLogHub) очищены пользователем со страницы «Синхронизация БД». Постоянные журналы db_sync_log / db_mssql_sync_log не изменялись.");
             out.print("{\"ok\":true,\"message\":\"Живой лог очищен (постоянные журналы в БД сохранены)\"}");
@@ -773,20 +836,20 @@
                             }
                             if (bad == 0) {
                                 okCount++;
-                                SyncProgress.putCheck(table, results.size() + " проверок - OK", true);
+                                progressPutCheck(table, results.size() + " проверок - OK", true);
                             } else {
                                 problemCount++;
-                                SyncProgress.putCheck(table, bad + " из " + results.size() + ": " + badNames.toString(), false);
+                                progressPutCheck(table, bad + " из " + results.size() + ": " + badNames.toString(), false);
                             }
-                            SyncProgress.putNotice(SyncLogHub.MSSQL, "Проверка MSSQL: таблиц проверено " + checked
+                            progressPutNotice(SyncLogHub.MSSQL, "Проверка MSSQL: таблиц проверено " + checked
                                     + " (" + targets.size() + "), без проблем " + okCount + ", с проблемами " + problemCount);
                         } catch (Exception e) {
                             problemCount++;
                             SyncLogHub.log(SyncLogHub.MSSQL, "[Проверка MSSQL] ОШИБКА проверки " + table + ": " + e.toString());
-                            SyncProgress.putCheck(table, "ошибка проверки: " + e.getMessage(), false);
+                            progressPutCheck(table, "ошибка проверки: " + e.getMessage(), false);
                         }
                     }
-                    SyncProgress.putNotice(SyncLogHub.MSSQL, "Проверка MSSQL завершена: таблиц " + checked
+                    progressPutNotice(SyncLogHub.MSSQL, "Проверка MSSQL завершена: таблиц " + checked
                             + ", без проблем " + okCount + ", с проблемами " + problemCount);
                     SyncLogHub.log(SyncLogHub.MSSQL, "Проверки состояния MSSQL завершены: таблиц " + checked
                             + ", без проблем " + okCount + ", с проблемами " + problemCount + " (сводка - в строке статуса)");
@@ -877,7 +940,7 @@
                             HashMap dup = check.scanDuplicates();
                             if (dup.containsKey("error")) {
                                 SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + dup.get("error"));
-                                SyncProgress.putNotice(SyncLogHub.MSSQL, "Скан дубликатов " + table + ": ОШИБКА - " + dup.get("error"));
+                                progressPutNotice(SyncLogHub.MSSQL, "Скан дубликатов " + table + ": ОШИБКА - " + dup.get("error"));
                             } else {
                                 String line = table + ": mySQL " + dup.get("mysql_total") + " (мусор " + dup.get("mysql_junk")
                                         + ", дубл. " + dup.get("mysql_delete") + "), MSSQL " + dup.get("mssql_total")
@@ -891,7 +954,7 @@
                         }
                     }
                     if (summary.length() > 0) {
-                        SyncProgress.putNotice(SyncLogHub.MSSQL, "Скан дубликатов (без удаления): " + summary.toString());
+                        progressPutNotice(SyncLogHub.MSSQL, "Скан дубликатов (без удаления): " + summary.toString());
                         SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] Удаление выполняет сама синхронизация (LotsRK) - запустите её для очистки дубликатов");
                     }
                 }

@@ -631,8 +631,10 @@ function renderProgress(d) {
   } else {
     line.style.display = 'none';
   }
-  document.getElementById('statusline').className =
-    'statusline open' + ((n.mysql || n.mssql || parts.length) ? '' : '');
+  /* строка статуса видна только когда есть что показать (при деплое без
+     новых классов сводки пустые - линия не занимает место) */
+  var hasAny = (n.mysql || n.mssql || parts.length) ? ' open' : '';
+  document.getElementById('statusline').className = 'statusline' + hasAny;
 }
 
 function loadProgress() {
