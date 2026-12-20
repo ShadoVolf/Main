@@ -698,6 +698,22 @@ function renderProgress(d) {
     idle.style.display = 'block';
   }
 
+  /* ДОБАВЛЕНО: живой статус в окне «Проверка статуса mySQL» - пока окно открыто
+     и проверка выполняется, в заголовке окна видно, какая таблица проверяется
+     прямо сейчас (раньше окно молча висело на «проверка выполняется…» и было
+     не понять, где именно зависло) */
+  if (document.getElementById('chkBox').classList.contains('open')) {
+    var chkRun = (d.mysql || []).filter(function (r) { return r.table === 'проверка статуса' && r.status === 'running'; })[0];
+    if (chkRun) {
+      document.getElementById('chkTime').textContent = 'проверка выполняется: ' + (chkRun.stage || '') + ' (' + (chkRun.percent || 0) + '%)';
+    } else if (!chkData) {
+      var chkDone = (d.mysql || []).filter(function (r) { return r.table === 'проверка статуса' && r.status === 'done'; })[0];
+      if (chkDone) {
+        document.getElementById('chkTime').textContent = 'проверка на сервере завершена - загрузка результата…';
+      }
+    }
+  }
+
   /* строка статуса: краткие ответы диагностик */
   var n = d.notice || {};
   setStText('stMy', n.mysql);
@@ -1061,6 +1077,12 @@ function renderStatusCheck() {
     bad || '<tr><td colspan="8" class="empty" style="color:#4ade80;font-style:normal">Проблемных таблиц нет: все синхронизированы (100%)</td></tr>';
 }
 
+/* ДОБАВЛЕНО: таймаут запроса проверки статуса. Сервер проверяет каждую таблицу
+   по всем серверам; при зависании на одной таблице (блокировка MyISAM, потерянное
+   соединение) раньше окно висело вечно без единого сообщения. Теперь через 15 мин
+   запрос прерывается, и в окне появляется объяснение с указанием на живой лог. */
+var CHK_TIMEOUT_MS = 15 * 60 * 1000;
+
 function openStatusCheck() {
   document.getElementById('chkBox').classList.add('open');
   document.getElementById('chkOvl').classList.add('open');
@@ -1068,9 +1090,12 @@ function openStatusCheck() {
   document.getElementById('chkServers').innerHTML = '<span class="chip"><b>загрузка…</b></span>';
   document.getElementById('chkAllBody').innerHTML = '<tr><td colspan="8" class="empty">пересчёт статуса по каждой таблице…</td></tr>';
   document.getElementById('chkBadBody').innerHTML = '<tr><td colspan="8" class="empty">пересчёт статуса по каждой таблице…</td></tr>';
-  fetch('syncData.jsp?mode=status_check', { credentials: 'same-origin' })
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var chkTimer = setTimeout(function () { if (ctl) ctl.abort(); }, CHK_TIMEOUT_MS);
+  fetch('syncData.jsp?mode=status_check', { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
     .then(function (r) { return r.json(); })
     .then(function (d) {
+      clearTimeout(chkTimer);
       if (d.error) {
         document.getElementById('chkTime').textContent = 'ошибка';
         document.getElementById('chkAllBody').innerHTML =
@@ -1086,9 +1111,13 @@ function openStatusCheck() {
       loadStatus();
     })
     .catch(function (e) {
+      clearTimeout(chkTimer);
       document.getElementById('chkTime').textContent = 'ошибка запроса';
+      var msg = (e && e.name === 'AbortError')
+        ? 'Запрос прерван по таймауту (' + Math.round(CHK_TIMEOUT_MS / 60000) + ' мин). Сервер, вероятно, завис на одной из таблиц - смотрите живой лог и панель прогресса, там видно текущую таблицу и ошибки по таймаутам.'
+        : ('Ошибка запроса: ' + esc(e));
       document.getElementById('chkAllBody').innerHTML =
-        '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">Ошибка запроса: ' + esc(e) + '</td></tr>';
+        '<tr><td colspan="8" class="empty" style="white-space:normal;max-width:none">' + msg + '</td></tr>';
       document.getElementById('chkBadBody').innerHTML = '';
     });
 }

@@ -1238,10 +1238,16 @@ public class BDService extends Connect{
    public LinkedHashMap TestTable(String table, ArrayList serverlist, HashMap MainServer, HashMap ControlServer) throws SQLException{
        LinkedHashMap result= new LinkedHashMap();
        String Table=table;
+       long t0=System.currentTimeMillis(); // ДОБАВЛЕНО: таймер этапов проверки (используется в логе завершения ниже)
        if (!testBlockTables(table)){
        //result.put("Table_Name", Table);
        GetElementsArray t = new GetElementsArray("mySql",Table,MainServer);
-       int countRows=t.GetElementsCount(null); //Получаем счетчик строк таблицы
+       // ДОБАВЛЕНО: лог этапов - раньше TestTable молчал полностью, и зависание
+       // на большой таблице (например archive_files, 125000 строк) выглядело как
+       // "проверка остановилась после 3 таблицы, в логе сервера действий нет"
+       setLog("Проверка таблицы ["+Table+"]: подсчет строк на основном сервере "+MainServer.get("IP").toString());
+       int countRows=t.GetCount(null); //Получаем счетчик строк таблицы (GetCount вместо GetElementsCount - ошибка счета не глушится и видна в логе)
+       setLog("Проверка таблицы ["+Table+"]: строк на основном сервере "+String.valueOf(countRows)+" ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
        result.putAll(getTableSyncOptions(table,countRows,ControlServer));  // Получаем опции синхронизации таблицы
        result.put("Row_Count", countRows);
        result.put("Update_Time", getTableLastUpdate(Table,MainServer)); // получаем время последнего изменения таблицы на основном сервере
@@ -1253,6 +1259,8 @@ public class BDService extends Connect{
        while(it.hasNext()){
            HashMap SlaveServer=(HashMap)it.next();
            ArrayList SlaveServerTables=getTablesNames(SlaveServer);
+           long ts=System.currentTimeMillis();
+           setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
            String roundedNumber; // Получаем статус синхронизации таблицы;
            if (SlaveServerTables.contains(Table) || SlaveServerTables.contains(Table.toLowerCase())){
                if (result.get("SyncType").equals("AddRowsIndex")){
@@ -1261,8 +1269,13 @@ public class BDService extends Connect{
                else {
                  roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
                }
+            // ДОБАВЛЕНО: защита от null-статуса (таблица исчезла между
+            // проверками или чтение статуса прервано таймаутом) - раньше
+            // NPE на roundedNumber.replace обрывал проверку
+            if (roundedNumber==null){ roundedNumber="0"; }
             result.put("Server"+String.valueOf(Count)+"_Sync_Status", roundedNumber.replace(",", "."));
             String Update_Time=getTableLastUpdate(Table,SlaveServer);
+            setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString()+" статус "+roundedNumber+" ("+String.valueOf(System.currentTimeMillis()-ts)+" мс)");
             if (Update_Time==null){
                 Update_Time="0";
             }
@@ -1280,6 +1293,7 @@ public class BDService extends Connect{
        SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
        st.update(usl, result);
        }
+       setLog("Проверка таблицы ["+Table+"] завершена ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
      return result;  
    } 
    /**
@@ -1294,10 +1308,15 @@ public class BDService extends Connect{
    public HashMap TestTable(String table, HashMap SlaveServer, HashMap MainServer, HashMap ControlServer) throws SQLException{
        HashMap result= new HashMap();
        String Table=table;
+       long t0=System.currentTimeMillis(); // ДОБАВЛЕНО: таймер этапов проверки (используется в логе завершения ниже)
        if (!testBlockTables(table)){
        
        GetElementsArray t = new GetElementsArray("mySql",Table,MainServer);
-       int countRows=t.GetElementsCount(null); //Получаем счетчик строк таблицы
+       // ДОБАВЛЕНО: лог этапов - TestTable раньше молчал полностью, зависание
+       // на большой таблице не оставляло в логе ни строчки
+       setLog("Проверка таблицы ["+Table+"]: подсчет строк на основном сервере "+MainServer.get("IP").toString());
+       int countRows=t.GetCount(null); //Получаем счетчик строк таблицы (GetCount вместо GetElementsCount - ошибка счета не глушится и видна в логе)
+       setLog("Проверка таблицы ["+Table+"]: строк на основном сервере "+String.valueOf(countRows)+" ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
        result.putAll(getTableSyncOptions(table,countRows,ControlServer));  // Получаем опции синхронизации таблицы
        result.put("Row_Count", countRows);
        result.put("Update_Time", getTableLastUpdate(Table,MainServer)); // получаем время последнего изменения таблицы на основном сервере
@@ -1305,6 +1324,8 @@ public class BDService extends Connect{
 //Получаем данные на таблицу для  Slave 
  //***************************************************************************
             String roundedNumber; // Получаем статус синхронизации таблицы
+            long ts=System.currentTimeMillis();
+            setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
               if (result.get("SyncType").equals("AddRowsIndex")){
                  roundedNumber=getTableSyncStatusByIndex(Table,countRows,SlaveServer, MainServer);  
                }
@@ -1312,8 +1333,12 @@ public class BDService extends Connect{
                  roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
                }
             String serverNumber=getSlaveServerN(Table,SlaveServer,ControlServer); 
+            // ДОБАВЛЕНО: таблица отсутствует на Slave -> getTableSyncStatus вернул
+            // null (раньше NPE на roundedNumber.replace обрывал проверку таблицы)
+            if (roundedNumber==null){ roundedNumber="0"; }
             result.put("Server"+serverNumber+"_Sync_Status", roundedNumber.replace(",", "."));
             String Update_Time=getTableLastUpdate(Table,SlaveServer);
+            setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString()+" статус "+roundedNumber+" ("+String.valueOf(System.currentTimeMillis()-ts)+" мс)");
             if (Update_Time==null){
                 Update_Time="0";
             }
@@ -1326,6 +1351,7 @@ public class BDService extends Connect{
        SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
        st.update(usl, result);
        }
+       setLog("Проверка таблицы ["+Table+"] завершена ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
      return result;  
    }  
 
@@ -1388,7 +1414,7 @@ public class BDService extends Connect{
                    Table=table.toLowerCase();
                }
              GetElementsArray t_slave = new GetElementsArray("mySql",Table,SlaveServer);
-             double countRows_s=t_slave.GetElementsCount(null); //Получаем счетчик строк таблицы
+             double countRows_s=t_slave.GetCount(null); //Получаем счетчик строк таблицы (GetCount - ошибки счета больше не глушатся)
              if (RowsCount!=0){ //Если На основном сервере данные в таблице отсуствуют установить статус синхронизации 100
                        double SyncStatus=(countRows_s/RowsCount)*100;
                         DecimalFormat decimalFormat = new DecimalFormat("#.#####");
@@ -1416,6 +1442,14 @@ public class BDService extends Connect{
              GetElementsArray t_slave = new GetElementsArray("mySql",Table,SlaveServer);
              GetElementsArray t_main = new GetElementsArray("mySql",table,MainServer);
              String PrimaryIndex=t_slave.getPrimaryKey(null);
+                // ДОБАВЛЕНО: защита от отсутствия первичного ключа - раньше дальше
+                // формировался запрос с полем null ("Select `null` from ...") и при
+                // чтении значения падал NPE; теперь предупреждение в лог и упрощенный
+                // расчет статуса по числу строк
+                if (PrimaryIndex==null){
+                    setLog("ВНИМАНИЕ: у таблицы ["+table+"] на сервере "+SlaveServer.get("IP").toString()+" не определен первичный ключ - статус рассчитан по числу строк");
+                    return getTableSyncStatus(table, RowsCount, SlaveServer);
+                }
                 HashMap sort= new HashMap();  // формируем сортировку по основному индексу таблицы
                 if (PrimaryIndex!=null){
                     sort.put("Sort", PrimaryIndex);
@@ -1426,14 +1460,14 @@ public class BDService extends Connect{
                 ArrayList tempSlave=t_slave.GetArray(sort,Fields, 0, 1);
                 String MainIndex;
                 double countRows_s;
-                double CountSlave = t_slave.GetElementsCount(null);
+                double CountSlave = t_slave.GetCount(null); //GetCount вместо GetElementsCount - ошибки счета больше не глушатся
 
                 if (tempSlave.size()>0 & CountSlave>0){
                     HashMap MTem=(HashMap)tempSlave.get(0);
                     MainIndex=MTem.get(PrimaryIndex).toString();
                     sort.put("Sign", ">");
                     sort.put(PrimaryIndex, MainIndex);
-                   countRows_s=t_main.GetElementsCount(sort); //Строк на основном, которых нет на Slave
+                   countRows_s=t_main.GetCount(sort); //Строк на основном, которых нет на Slave (GetCount - ошибки счета больше не глушатся)
                 }
                 else if(CountSlave==0){
                     countRows_s=RowsCount;
@@ -1462,7 +1496,7 @@ public class BDService extends Connect{
                             HashMap uslExcess= new HashMap();
                             uslExcess.put("Sign", ">");
                             uslExcess.put(PrimaryIndex, MainMaxIndex);
-                            double Excess=t_slave.GetElementsCount(uslExcess);
+                            double Excess=t_slave.GetCount(uslExcess); //GetCount - ошибки счета больше не глушатся
                             if (Excess>0){
                                 SyncStatus=100+(Excess/RowsCount)*100;
                             }

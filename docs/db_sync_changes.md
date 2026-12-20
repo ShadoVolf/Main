@@ -822,3 +822,120 @@ Esc. Серверы читаются лёгким списком ServerList (к�
   renderStatusCheck, бейджи статуса;
 - `scripts/make_preview.py` — мок status_check, перехват fetch,
   сценарий check; скриншот shot_status_check.png.
+
+---
+
+## 28. Устранение «вечного зависания» проверки на больших таблицах (2026-12-21)
+
+### 28.1. Симптом и причина
+
+Проверка статуса/запуск синхронизации mySQL повисал ПОСЛЕ 3-й таблицы
+(access, app_session, app_user), т.е. на первой большой таблице
+(archive_files, ~125000 строк, MyISAM ROW_FORMAT=FIXED, cp1251): страница
+открывается, дальше «загрузка данных» без ответа, в логе сервера действий
+нет. У маленьких таблиц (FULL) проверка идёт по короткому пути
+(getTableSyncStatus - один COUNT(*)); у больших (AddRowsIndex) добавляется
+путь getTableSyncStatusByIndex + getPrimaryKey - первый раз он выполняется
+именно на большой таблице.
+
+Корневые дефекты кода, превращавшие любой сбой в «вечное зависание»:
+
+1. `Connect.getConnection` не задавал НИКАКИХ таймаутов JDBC
+   (connectTimeout/socketTimeout). Запрос, зависший на блокировке таблицы
+   MyISAM (другая синхронизация, backup, REPAIR/ALTER) или по сети,
+   блокировал поток вечно, без исключения.
+2. В путях чтения не было setQueryTimeout - зависание на сервере
+   = зависание потока Java.
+3. `BDService.TestTable` не писал в лог НИ ОДНОЙ строки - зависание/сбой
+   на конкретной таблице не оставлял следов («в логе действий нет»).
+4. `DB_Sync.getTablesData` не изолировал таблицы: любое непредвиденное
+   исключение (NPE и т.п.) обрывало ВСЮ проверку без записи журнала
+   (в `DB_Sync.run` не было catch Throwable) - страница ждала ответ вечно.
+5. `getTableSyncStatusByIndex` при неопределенном первичном ключе
+   (getPrimaryKey возвращает null - например, имя БД на сервере отличается
+   от жестко прописанной схемы 'coordinator') строил запрос с полем null
+   («Select `null` from ...») и падал NPE/SQLException.
+6. Счетчики через `GetElementsCount` ГЛУШИЛИ SQLException (возвращали 0) -
+   ошибки счета не видны в логе, статус считается от 0.
+7. Фронтенд: fetch проверки статуса без таймаута; окно висело молча.
+
+### 28.2. Исправления
+
+- `src/java/Admin/DB/Connect/Connect.java` - добавлены connectTimeout=15000
+  и socketTimeout=180000 мс (свойства поддерживаются Connector/J и
+  драйвером MariaDB). Любой зависший сокет теперь завершается
+  SQLException не позднее 3 минут и попадает в лог.
+- `src/java/Admin/DB/Read/GetElementsArray.java` - setQueryTimeout(60с)
+  в GetCount/getPrimaryKey/GetArray; getPrimaryKey: пустой результат
+  обрабатывается без исключения + повторная попытка поиска ключа по
+  текущей схеме соединения (DATABASE()).
+- `src/java/Admin/DB/Read/GetElementByID.java` - setQueryTimeout(60с) во
+  всех прямых запросах (get/getRow/getRowHash/getFile/getDataList).
+- `src/java/Admin/DB/BDService.java` - TestTable (обе версии) теперь
+  поэтапно логируется: подсчет строк, каждый Slave-сервер, статус, время
+  этапа в мс, итог «Проверка таблицы [...] завершена (N мс)» (лог в
+  консоль + SyncLogHub - виден в живом логе страницы во время проверки);
+  GetCount вместо GetElementsCount в TestTable/getTableSyncStatus/
+  getTableSyncStatusByIndex (ошибки счета больше не глушатся); защита от
+  null-статуса (roundedNumber); защита от отсутствия первичного ключа в
+  getTableSyncStatusByIndex - предупреждение в лог и упрощенный расчет
+  статуса по числу строк вместо NPE.
+- `src/java/Admin/DB/Sync/DB_Sync.java` - getTablesData: имя таблицы и
+  прогресс пишутся В ЛОГ ДО вызова TestTable ([N/M]), каждая таблица в
+  try/catch(Throwable) - сбой одной таблицы не обрывает проверку
+  («таблица пропущена, проверка продолжается»); в run() добавлен
+  catch(Throwable) с записью в живой лог и SyncProgress.
+- `web/syncData.jsp` (mode=status_check) - SyncProgress.set ДО TestTable
+  по каждой таблице (в панели прогресса видно «проверка таблицы
+  [archive_files] (4/20)»), catch Throwable, итог проверки в
+  SyncProgress.done/putNotice; сбой чтения bd_sync_tables фиксируется в
+  прогрессе; импорт SyncProgress.
+- `web/sync.jsp` - fetch проверки статуса с таймаутом 15 мин
+  (AbortController): при зависании окно показывает понятное сообщение и
+  ссылку на живой лог; в заголовке окна во время проверки отображается
+  текущая таблица и % (данные mode=progress).
+
+### 28.3. Что это дает на практике
+
+При повторении исходной ситуации проверка НЕ зависает навсегда: каждая
+таблица логируется поэтапно, зависший на блокировке/сети запрос
+прерывается таймаутом (<=60с запрос / <=180с сокет / <=15с соединение),
+таблица помечается ошибкой («ошибка: Statement cancelled due to timeout»
+или «Read timed out»), проверка продолжается по остальным таблицам,
+а панель прогресса показывает, на какой таблице это произошло. Ошибка
+всегда видна: живой лог, журнал db_sync_log, статус строки таблицы.
+
+### 28.4. Рекомендации по БД (вне кода)
+
+Если таймауты срабатывают регулярно на одной таблице (например
+archive_files) - на сервере, где виснет, последовательно проверить:
+`SHOW FULL PROCESSLIST` (сессии в состоянии «Waiting for table level
+lock»/«copy to tmp table»), `SHOW OPEN TABLES WHERE In_use > 0`,
+`CHECK TABLE archive_files;` (MyISAM FIXED-формата чувствителен к сбоям
+питания - возможна автопроверка/ремонт при первом обращении), при
+подтверждении повреждения - `REPAIR TABLE archive_files;` (или myisamchk
+при остановленном сервере). Также проверить, что не зависла предыдущая
+синхронизация этой таблицы (bd_sync_tables.Work=1, потоки Java в jstack).
+
+### 28.5. Проверка
+
+Компиляция ecj 3.33 (331 исходник) OK; node --check встроенного JS
+sync.jsp OK; ревью JSP-правилок. Рекомендуемый сценарий проверки после
+деплоя: кнопка «Проверка статуса mySQL» - в окне видно текущую таблицу;
+при залоченной таблице через <=60с появляется статус «ошибка: Statement
+cancelled due to timeout», проверка продолжается; запись в db_sync_log
+содержит этапы и итог по каждой таблице.
+
+### 28.6. Измененные файлы (итерация 8)
+
+- `src/java/Admin/DB/Connect/Connect.java` - таймауты JDBC;
+- `src/java/Admin/DB/Read/GetElementsArray.java` - queryTimeout, защита
+  getPrimaryKey (DATABASE());
+- `src/java/Admin/DB/Read/GetElementByID.java` - queryTimeout;
+- `src/java/Admin/DB/BDService.java` - логирование TestTable, GetCount,
+  защита null-статуса и null-ключа;
+- `src/java/Admin/DB/Sync/DB_Sync.java` - изоляция таблиц в проверке,
+  catch Throwable, лог [N/M] до TestTable;
+- `web/syncData.jsp` - прогресс/Throwable/итог в mode=status_check;
+- `web/sync.jsp` - таймаут fetch и живой статус окна проверки;
+- `docs/db_sync_changes.md` - этот раздел.

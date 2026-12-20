@@ -27,6 +27,12 @@ public class GetElementsArray extends Connect{
     private final String DBType;
     private final String Table;
     private final HashMap Server;
+    /** Таймаут выполнения запросов чтения (сек). Прерывает SELECT, зависший на
+     * блокировке таблицы MyISAM (например archive_files занята другим процессом)
+     * или по сети - вместо вечного молчаливого ожидания теперь через 60 сек
+     * выбрасывается SQLException, которая попадает в живой лог как ошибка
+     * конкретной таблицы/этапа. */
+    private static final int QUERY_TIMEOUT_SEC = 60;
     /**
      * 
      * @param DBType Тип базы данных (mySql, MSSql)
@@ -94,6 +100,8 @@ public class GetElementsArray extends Connect{
      public int GetCount(HashMap usl) throws SQLException{
          int result=0;
           try (Connection base = Connect.getConnection(DBType, Server);Statement st = base.createStatement()) {
+              st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
+              st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
               StringBuilder builder = new StringBuilder();
               builder.append("Select Count(*) from ").append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
               builder=addUslString(builder,usl);
@@ -133,6 +141,8 @@ public class GetElementsArray extends Connect{
           shema="coordinator";
       }
         try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             StringBuilder builder = new StringBuilder();
             if (DBType.equals("mySql")){
                  builder.append("SELECT C.COLUMN_NAME FROM information_schema.table_constraints");
@@ -153,8 +163,31 @@ public class GetElementsArray extends Connect{
             }
             String sql_str=builder.toString();
             ResultSet rs=st.executeQuery(sql_str);
-            rs.next();
-            result=rs.getString(1);
+            if (rs.next()){
+                result=rs.getString(1);
+            }
+            rs.close();
+            // ДОБАВЛЕНО: если по жестко прописанной схеме 'coordinator' первичный
+            // ключ не найден (имя БД на этом сервере отличается), повторяем поиск
+            // по текущей схеме соединения (DATABASE()). Раньше getPrimaryKey
+            // возвращал null - и проверка больших таблиц (SyncType AddRowsIndex,
+            // например archive_files) падала с NPE/SQLException при первом же
+            // обращении к пути getTableSyncStatusByIndex, которого нет у маленьких
+            // таблиц (FULL) - из-за этого зависание/сбой выглядел как "остановился
+            // после 3 таблицы".
+            if ((result==null || result.length()==0) && DBType.equals("mySql")){
+                StringBuilder b2 = new StringBuilder();
+                b2.append("SELECT C.COLUMN_NAME FROM information_schema.table_constraints");
+                b2.append(" AS pk INNER JOIN information_schema.KEY_COLUMN_USAGE AS C ON C.TABLE_NAME");
+                b2.append("= pk.TABLE_NAME AND C.CONSTRAINT_NAME = pk.CONSTRAINT_NAME AND C.TABLE_SCHEMA = pk.TABLE_SCHEMA WHERE  pk.TABLE_NAME  = '");
+                b2.append(Table);
+                b2.append("' AND pk.TABLE_SCHEMA = DATABASE() AND pk.CONSTRAINT_TYPE = 'PRIMARY KEY'");
+                ResultSet rs2=st.executeQuery(b2.toString());
+                if (rs2.next()){
+                    result=rs2.getString(1);
+                }
+                rs2.close();
+            }
         } catch (SQLException ex) {
             Logger.getLogger(GetElementsArray.class.getName()).log(Level.SEVERE, null, ex);
         }
@@ -170,6 +203,7 @@ public class GetElementsArray extends Connect{
   public HashMap getColumnTypes(String shema){
       HashMap result= new HashMap();
        try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+           st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
                  StringBuilder builder = new StringBuilder();
                  builder.append("Select ");
                  String index=getPrimaryKey(shema);
@@ -228,6 +262,8 @@ public class GetElementsArray extends Connect{
      public ArrayList GetArray(HashMap usl, List Fields, Integer Begin, Integer Limit, Connection base) throws SQLException{
          ArrayList result= new ArrayList();
              try (Statement st = base.createStatement()) {
+                 st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
+                 st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
                  StringBuilder builder = new StringBuilder();
                  String Sort=null;
                  String SortWay=null;
@@ -500,6 +536,7 @@ if (Limit>0){
     sql=sql+" Limit "+Begin+","+Limit;
 }
         Statement st=base.createStatement();
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
         ResultSet rs=st.executeQuery(sql);
         
         if (Fields==null){
@@ -700,6 +737,7 @@ if (Limit>0){
     sql=sql+" Limit "+Begin+","+Limit;
 }
         try (Statement st = base.createStatement()) {
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             ResultSet rs=st.executeQuery(sql);
             
             if (Fields==null){
@@ -764,6 +802,7 @@ if (Limit>0){
            sql=sql+"`";    
          }
            Statement st=base.createStatement();
+               st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             ResultSet rs=st.executeQuery(sql);
            java.sql.ResultSetMetaData meta = rs.getMetaData();
         Vector Fields = new Vector();   
@@ -799,6 +838,7 @@ if (Limit>0){
             Field="Field";
         }
         Statement st=base.createStatement();
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
         ResultSet rs=st.executeQuery(sql);
         while(rs.next()){
             result.add(rs.getString(Field));
@@ -819,6 +859,7 @@ if (Limit>0){
     public ArrayList getColumnsMeta() throws SQLException{
         ArrayList result= new ArrayList();
         try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             StringBuilder builder = new StringBuilder();
             builder.append("Select *");
             if (DBType.equals("MSSql") || DBType.equals("Access")){
@@ -885,6 +926,7 @@ if (Limit>0){
     }
         try {
             Statement st=base.createStatement();
+                st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             ResultSet rs=st.executeQuery(sql);
             java.sql.ResultSetMetaData meta = rs.getMetaData();
             

@@ -28,6 +28,9 @@ public class GetElementByID extends Connect{
     private final String DBtype;
     private final String table;
     private final HashMap Server;
+    /** Таймаут выполнения запросов чтения (сек) - прерывает зависший запрос
+     * (блокировка таблицы MyISAM, сеть) вместо вечного ожидания. */
+    private static final int QUERY_TIMEOUT_SEC = 60;
     /**
      * 
      * @param DBType Тип базы данных (mySql, MSSQL)
@@ -61,6 +64,7 @@ public class GetElementByID extends Connect{
         String value=null;
         Connection base=getConnection(DBtype,Server);
         Statement st = base.createStatement();
+        st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
         String sql = null;
         if (DBtype.equals("MSSql")){
         sql="Select ["+Name+"] from "+table+" where ["+IDName+"]='"+ID+"'";
@@ -114,6 +118,7 @@ public class GetElementByID extends Connect{
         String value=null;
         Connection base=getConnection(DBtype,Server);
         Statement st = base.createStatement();
+        st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
         String sql = null;
         Set gg=usl.keySet();
         Object[] te=gg.toArray();
@@ -159,6 +164,7 @@ public class GetElementByID extends Connect{
          
           Connection base=getConnection(DBtype,Server);
         Statement st = base.createStatement();
+        st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
         String sql = null;
         if (DBtype.equals("MSSql")){
         sql="Select \""+usl.get("Field").toString()+"\" from "+table+" where \""+usl.get("Usl_Field").toString()+"\"='"+usl.get("Usl_Value").toString()+"'";
@@ -188,6 +194,7 @@ public class GetElementByID extends Connect{
        Vector values= new Vector();
        Connection base=getConnection(DBtype,Server);
        Statement st = base.createStatement();
+       st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
        String sql="Select * from "+table+" where "+IDName+"='"+ID+"'";
        ResultSet rs=st.executeQuery(sql);
        if (rs.next()){
@@ -265,6 +272,7 @@ public HashMap getRowHash(String ID,String IDName, Vector Fields) throws SQLExce
        HashMap<String,String> values= new HashMap<>();
        Connection base=Connect.getConnection(DBtype,Server);
        Statement st = base.createStatement();
+       st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
       String right,left;
       if (DBtype.equals("mySql")){
           right="`";
@@ -317,6 +325,7 @@ public List getDataList(HashMap usl,HashMap Fields){
     List result = new ArrayList();
         try {
         try (Connection base = Connect.getConnection(DBtype, Server); Statement st = base.createStatement()) {
+            st.setQueryTimeout(QUERY_TIMEOUT_SEC); // ДОБАВЛЕНО: прерывание зависшего запроса
             StringBuilder builder = new StringBuilder();
             builder.append("Select `");
             Set FieldSet=Fields.keySet();

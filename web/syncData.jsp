@@ -88,6 +88,7 @@
 <%@page import="Admin.DB.Write.SaveIntoBase"%>
 <%@page import="Admin.DB.Sync.DB_Sync"%>
 <%@page import="Admin.DB.Sync.SyncLogHub"%>
+<%@page import="Admin.DB.Sync.SyncProgress"%>
 <%@page import="Admin.DB.Sync.MSSQL.SyncLotTimer"%>
 <%@page import="Admin.DB.Sync.MSSQL.SyncLots"%>
 <%@page import="Admin.DB.Sync.MSSQL.LotsCompare"%>
@@ -746,6 +747,9 @@
                 usl.put("Sort", "ID");
                 tableRows = t.GetArray(usl, null, 0, 0);
             } catch (Exception e) {
+                /* ДОБАВЛЕНО: сбой чтения списка таблиц фиксируется в прогрессе -
+                   раньше окно проверки просто показывало ошибку без следов в панели */
+                SyncProgress.error(SyncLogHub.MYSQL, "проверка статуса", e.toString());
                 j.append("{\"name\":\"Ошибка чтения bd_sync_tables: ").append(jesc(e.toString())).append("\"}");
                 j.append("],\"time\":\"").append(jesc(ServerDate.getDB_STR())).append("\"}");
                 out.print(j.toString());
@@ -777,6 +781,11 @@
                    фактический процент синхронизации */
                 try {
                     HashMap res = null;
+                    /* ДОБАВЛЕНО: индикация текущей таблицы в панели прогресса -
+                       пользователь видит, на какой таблице идет проверка прямо
+                       сейчас (раньше окно молча висело на "пересчёт статуса...") */
+                    SyncProgress.set(SyncLogHub.MYSQL, "проверка статуса", tableRows.size()>0?i*100/tableRows.size():0,
+                            "проверка таблицы ["+name+"] ("+String.valueOf(i+1)+"/"+String.valueOf(tableRows.size())+")");
                     for (int sl = 0; sl < slaveList.size(); sl++) {
                         HashMap slave = (HashMap) slaveList.get(sl);
                         res = db.TestTable(name, slave, mainS, control);
@@ -808,14 +817,26 @@
                                   : serverBrief(nv(res.get("Server" + sN + "_Name")), nv(res.get("Server" + sN + "_Sync_Status"))))).append("\"");
                     }
                     j.append("}");
-                } catch (Exception e) {
+                } catch (Throwable e) {
+                    /* УСИЛЕНО: Throwable вместо Exception - непредвиденные ошибки
+                       (Error, NPE и т.п.) больше не обрывают весь ответ страницы;
+                       ошибка конкретной таблицы видна в её строке и в прогрессе */
                     errTables++;
+                    SyncProgress.error(SyncLogHub.MYSQL, name, e.toString());
                     j.append("{\"name\":\"").append(jesc(name))
                       .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(nv(r.get("SyncType"))))
                       .append("\",\"status\":\"ошибка: ").append(jesc(e.toString())).append("\",\"statusKind\":\"err\"}");
                 }
             }
             j.append("]");
+            /* ДОБАВЛЕНО: итог проверки - в панель прогресса и в краткую сводку
+               строки статуса (раньше завершение проверки нигде не отражалось) */
+            SyncProgress.done(SyncLogHub.MYSQL, "проверка статуса");
+            SyncProgress.putNotice(SyncLogHub.MYSQL, "Проверка статуса mySQL: таблиц "+String.valueOf(tableRows.size())
+                    +", синхронизировано "+String.valueOf(okTables)
+                    +", частично "+String.valueOf(partTables)
+                    +", с ошибками "+String.valueOf(errTables)
+                    +", выключено "+String.valueOf(skipTables));
             j.append(",\"summary\":\"таблиц: ").append(tableRows.size())
               .append(", синхронизировано: ").append(okTables)
               .append(", частично: ").append(partTables)

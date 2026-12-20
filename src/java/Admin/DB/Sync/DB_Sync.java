@@ -123,8 +123,20 @@ public class DB_Sync implements Runnable{
  //*****************************************************************************************
         log_text("Статус синхронизации таблиц");
                 while (it_main.hasNext()){
+                    // ДОБАВЛЕНО: имя таблицы читается до вызова TestTable и сразу
+                    // пишется в лог с нумерацией [N/M] - раньше строка
+                    // "*** таблица***" печаталась только ПОСЛЕ завершения
+                    // TestTable, поэтому зависание на большой таблице
+                    // (например archive_files) выглядело как остановка после
+                    // предыдущей таблицы, и по логу было не понять, где цикл
+                    String tableName=(String)it_main.next();
+                    doneTables++;
+                    log_text("["+String.valueOf(doneTables)+"/"+String.valueOf(totalTables)+"] Проверка таблицы ["+tableName+"]");
+                    SyncProgress.set(SyncLogHub.MYSQL, "проверка", totalTables>0?(doneTables-1)*55/totalTables:0,
+                            "проверка таблицы ["+tableName+"] ("+String.valueOf(doneTables)+"/"+String.valueOf(totalTables)+")");
+                    try {
                      HashMap CurrentTable = new HashMap();
-                        CurrentTable=db.TestTable(it_main.next().toString(), SlaveServers, MainServer, ControlServer);
+                        CurrentTable=db.TestTable(tableName, SlaveServers, MainServer, ControlServer);
                             if (CurrentTable.size()>0){
                                     TableData.add(CurrentTable);
                                     log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+
@@ -134,9 +146,16 @@ public class DB_Sync implements Runnable{
                                     tt.print_table(CurrentTable);
 
                                 }
-                            doneTables++;
-                            SyncProgress.set(SyncLogHub.MYSQL, "проверка", totalTables>0?doneTables*55/totalTables:55,
-                                    "проверка таблиц ("+String.valueOf(doneTables)+"/"+String.valueOf(totalTables)+")");
+                    } catch (Throwable ex) {
+                        // УСИЛЕНО: раньше любое непредвиденное исключение одной
+                        // таблицы (NPE, разрыв соединения, таймаут запроса)
+                        // обрывало ВСЮ проверку без записи в журнал - страница
+                        // статуса бесконечно ждала ответа ("загрузка данных без
+                        // ответа"), в логе было пусто. Теперь таблица
+                        // пропускается с ошибкой в логе, проверка продолжается.
+                        log_text("ОШИБКА проверки таблицы ["+tableName+"]: "+ex.toString()+" - таблица пропущена, проверка продолжается");
+                        Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
+                    }
                 }
 
         return logT;
@@ -241,6 +260,16 @@ log_text("Проверка наличия таблиц на сервере");
             Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
         } catch (ParseException | InterruptedException ex) {
             SyncProgress.error(SyncLogHub.MYSQL, "проверка", ex.toString());
+            Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
+        } catch (Throwable ex) {
+            // ДОБАВЛЕНО: непредвиденная ошибка (NPE и т.п.) раньше молча убивала
+            // поток проверки - журналы не записывались ("в логе пусто"), страница
+            // статуса бесконечно ждала ответа. Теперь ошибка видна в живом логе
+            // и в прогрессе, поток завершается управляемо.
+            try {
+                log_text("КРИТИЧЕСКАЯ ОШИБКА проверки синхронизации: "+ex.toString());
+                SyncProgress.error(SyncLogHub.MYSQL, "проверка", ex.toString());
+            } catch (Throwable ignore) {}
             Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
         }
     }
