@@ -67,6 +67,7 @@
   .btn.stop:hover:not(:disabled) { background:#991b1b; }
   .btn.ghost { background:transparent; border:1px solid #334155; }
   .btn.sm { padding:5px 11px; font-size:11.5px; border-radius:7px; }
+  .sel { background:#0c1526; color:#e2e8f0; border:1px solid #334155; border-radius:8px; padding:7px 10px; font-size:12px; font-family:inherit; }
   .who { margin-left:auto; font-size:12px; color:#64748b; }
 
   .cols { display:grid; grid-template-columns: 1fr 1.25fr; gap:12px; margin-bottom:16px; }
@@ -174,6 +175,30 @@
         Проверить серверы
       </button>
     </div>
+    <div class="grp">
+      <span class="lbl">Диагностика MSSQL</span>
+      <button class="btn ghost" type="button" id="btnMsTest" title="Проверки состояния MSSQL: соединение, таблицы, ключи, счетчики, колонки mySQL">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        Проверить состояние MSSQL
+      </button>
+      <button class="btn ghost" type="button" id="btnCols" title="Добавить недостающие колонки в таблицу mySQL по структуре MSSQL (MSSQL не изменяется)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        Колонки mySQL
+      </button>
+      <button class="btn ghost" type="button" id="btnDups" title="Скан дубликатов таблицы без удаления (удаление выполняет синхронизация LotsRK)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Скан дубликатов
+      </button>
+      <select id="dupTable" class="sel" title="Таблица для диагностики MSSQL">
+        <option value="LotRK">LotRK</option>
+        <option value="Извещение">Извещение</option>
+        <option value="msk_rk">msk_rk</option>
+        <option value="nomeklatura_rk">nomeklatura_rk</option>
+        <option value="resonatorType_RQ">resonatorType_RQ</option>
+        <option value="DEPARTMENT">DEPARTMENT</option>
+        <option value="заказы1с_новые">заказы1с_новые</option>
+      </select>
+    </div>
     <span class="who">пользователь: <%= loginuser.getFName() != null ? loginuser.getFName() : "" %> <%= loginuser.getName() %><%= syncAdmin ? "" : " · просмотр (управление — уровень доступа 0-1)" %></span>
   </div>
 
@@ -214,9 +239,10 @@
 var ADMIN = <%= syncAdmin %>;
 var paused = false;
 var filter = 'all';
-var entries = {};           // id -> {src:'my'|'ms', time, log, detail}
-var order = [];             // id по убыванию
+var entries = {};           // ключ -> {src:'my'|'ms', time, log, detail}
+var order = [];             // ключи по убыванию
 var lastId = { my: 0, ms: 0 };
+var lastLive = { my: 0, ms: 0 };   // последний id live-записей SyncLogHub
 var MAX = 200;
 
 function esc(s) {
@@ -249,7 +275,7 @@ function renderLog() {
     var isErr = /ошибк|ошибка|сбой|fail/i.test(e.log);
     h += '<div class="lrow" data-id="' + e.src + ids[i] + '">'
        + '<span class="tm">' + esc(e.time) + '</span>'
-       + '<span class="src ' + (e.src === 'my' ? 'my' : 'ms') + '">' + (e.src === 'my' ? 'mySQL' : 'MSSQL') + '</span>'
+       + '<span class="src ' + (e.src === 'my' ? 'my' : 'ms') + '">' + (e.src === 'my' ? 'mySQL' : 'MSSQL') + (e.live ? ' · live' : '') + '</span>'
        + '<div class="msg"><div class="txt' + (isErr ? ' error' : '') + '">' + esc(e.log) + '</div>'
        + (e.detail ? '<button type="button" class="detlink" data-t="' + e.src + ids[i] + '">подробности</button><div class="det" id="d' + e.src + ids[i] + '">' + esc(e.detail) + '</div>' : '')
        + '</div></div>';
@@ -257,23 +283,29 @@ function renderLog() {
   box.innerHTML = h;
 }
 
-function mergeLog(src, list) {
+function mergeLog(src, list, prefix) {
+  var pre = prefix || '';
   var fresh = 0;
   for (var i = 0; i < list.length; i++) {
     var r = list[i];
     var id = Number(r.id) || 0;
-    if (id > lastId[src]) lastId[src] = id;
-    if (entries[src + id]) continue;
-    entries[src + id] = { src: src, time: r.time, log: r.log, detail: r.detail || '' };
-    order.push(src + id);
+    var key = src + pre + id;
+    if (pre === 'L') { if (id > lastLive[src]) lastLive[src] = id; }
+    else if (id > lastId[src]) lastId[src] = id;
+    if (entries[key]) continue;
+    entries[key] = { src: src, time: r.time, log: r.log, detail: r.detail || '', live: pre === 'L' };
+    order.push(key);
     fresh++;
   }
   if (fresh) {
+    // live-записи (ход выполнения) показываем выше журналов завершённых прогонов
     order.sort(function (a, b) {
+      var la = entries[a].live ? 1 : 0, lb = entries[b].live ? 1 : 0;
+      if (la !== lb) return lb - la;
       var na = Number(a.replace(/^(my|ms)/, '')), nb = Number(b.replace(/^(my|ms)/, ''));
       return nb - na;
     });
-    while (order.length > MAX * 2) { delete entries[order.pop()]; }
+    while (order.length > MAX * 4) { delete entries[order.pop()]; }
     renderLog();
   }
 }
@@ -287,12 +319,15 @@ function loadLog() {
     }
     return;
   }
-  fetch('syncData.jsp?mode=log', { credentials: 'same-origin' })
+  fetch('syncData.jsp?mode=log&live_my=' + lastLive.my + '&live_ms=' + lastLive.ms, { credentials: 'same-origin' })
     .then(function (r) { return r.json(); })
     .then(function (d) {
       document.getElementById('liveDot').className = 'live';
       mergeLog('my', d.mysql || []);
       mergeLog('ms', d.mssql || []);
+      var live = d.live || {};
+      mergeLog('my', live.mysql || [], 'L');
+      mergeLog('ms', live.mssql || [], 'L');
     })
     .catch(function () { document.getElementById('liveDot').className = 'live off'; });
 }
@@ -400,8 +435,16 @@ function busy(btns, on) {
 
 function act(action, table) {
   if (!ADMIN) { showBanner('Недостаточно прав для управления синхронизацией (нужен уровень доступа 0-1)', 'warn'); return; }
-  var ids = action.indexOf('mysql') >= 0 ? ['btnMyStart', 'btnMyStop'] : ['btnMsStart', 'btnMsStop'];
-  var btns = ids.map(function (i) { return document.getElementById(i); });
+  var btnMap = {
+    start_mysql: ['btnMyStart', 'btnMyStop'],
+    stop_mysql: ['btnMyStart', 'btnMyStop'],
+    start_mssql: ['btnMsStart', 'btnMsStop'],
+    stop_mssql: ['btnMsStart', 'btnMsStop'],
+    test_mssql: ['btnMsTest'],
+    check_columns: ['btnCols'],
+    check_dups: ['btnDups']
+  };
+  var btns = (btnMap[action] || []).map(function (i) { return document.getElementById(i); });
   busy(btns, true);
   var body = 'action=' + encodeURIComponent(action) + (table ? '&table=' + encodeURIComponent(table) : '');
   fetch('syncData.jsp', {
@@ -439,6 +482,9 @@ document.getElementById('btnMyStop').onclick = function () { act('stop_mysql'); 
 document.getElementById('btnMsStart').onclick = function () { act('start_mssql', 'all'); };
 document.getElementById('btnMsStop').onclick = function () { act('stop_mssql', 'all'); };
 document.getElementById('btnSrv').onclick = loadServers;
+document.getElementById('btnMsTest').onclick = function () { act('test_mssql'); };
+document.getElementById('btnCols').onclick = function () { act('check_columns', document.getElementById('dupTable').value); };
+document.getElementById('btnDups').onclick = function () { act('check_dups', document.getElementById('dupTable').value); };
 
 document.getElementById('filt').addEventListener('click', function (e) {
   var b = e.target.closest('button');

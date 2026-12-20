@@ -6,8 +6,12 @@
 package Admin.DB.Sync.MSSQL;
 
 import Admin.DB.BDService;
+import Admin.DB.Connect.Connect;
+import Admin.DB.Sync.SyncLogHub;
 import Utils.Utility;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -102,19 +106,29 @@ public class SyncLots {
        return result;
    }
    private void setTables(){
-        TableNames= new HashMap();
+        TableNames= getTableNamesMap();
+   }
+   /**
+    * Карта соответствия таблиц синхронизации: имя таблицы mySQL -> имя таблицы MSSQL.
+    * Статический метод без обращения к БД (используется и проверками состояния).
+    * @return HashMap соответствий
+    */
+   public static HashMap getTableNamesMap(){
+        HashMap TableNames= new HashMap();
         TableNames.put("Извещение", "ИзвещениеЗаказЗапрос");
         TableNames.put("msk_rk", "мск");
         TableNames.put("DEPARTMENT", "DEPARTMENT");
         TableNames.put("nomeklatura_rk", "Номенклатура");
         TableNames.put("resonatorType_RQ", "НомРКНомера");
-        TableNames.put("LotRK", "ИзвещенияЗаказыНомераИзделий"); 
-        TableNames.put("заказы1с_новые", "Заказы1СНовые"); 
+        TableNames.put("LotRK", "ИзвещенияЗаказыНомераИзделий");
+        TableNames.put("заказы1с_новые", "Заказы1СНовые");
+        return TableNames;
    }
  
    private void log_text(String mes){
        log.add(mes);
        System.out.println(mes);
+       SyncLogHub.log(SyncLogHub.MSSQL, mes);
    }
    public HashMap getMainServer(){
        return MainServer;
@@ -277,8 +291,8 @@ public class SyncLots {
                          usl2.put("Sign", ">");
                          Table_Main_Data=main.GetArray(usl2, null, bdCount, 2000);
                          log_text("Завершено чтение данных... "+ServerDate.getTime());
-                         log_text("Начало записи данных в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000)); 
-                         st_slave.insertByBlockPR(ChangeFieldsAR(Table_Main_Data), 50);
+                         log_text("Начало записи данных в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000));
+                         st_slave.insertByBlockPR(ChangeFieldsAR(Table_Main_Data), 50, true); // INSERT IGNORE: дубликаты не прерывают синхронизацию
                          Table_Main_Data=null;
                          System.gc();
                          bdCount=bdCount+2000;
@@ -289,19 +303,50 @@ public class SyncLots {
   }
   else if((SyncStatus>100.2 & !syncType.equals("Add")) || syncType.equals("Full")){
       log_text("Выбрано полная синхронизация");
-      st_slave.Trancate();
+//**************************************************************************************
+// ИСПРАВЛЕНО (безопасность данных при сбое): раньше выполнялся TRUNCATE таблицы
+// mySQL и затем поэтапная запись. При сбое в середине таблица оставалась частично
+// заполненной. Теперь очистка и запись выполняются в ОДНОЙ транзакции - при любой
+// ошибке выполняется ROLLBACK и данные остаются в исходном состоянии.
+//**************************************************************************************
       int bdCount=0;
       int count=main.GetCount(null);
-                   while(count>=0){
+      Connection base=Connect.getConnection("mySql", MainServer);
+      boolean oldAutoCommit=base.getAutoCommit();
+      try {
+          base.setAutoCommit(false);
+          try (Statement delSt = base.createStatement()) {
+              delSt.executeUpdate("DELETE FROM `"+TableName+"`");
+          }
+          log_text("Таблица "+TableName+" очищена в транзакции, всего строк в источнике "+String.valueOf(count));
+                   while(count>0){
                      log_text("Начато чтение данных... "+ServerDate.getTime());
                     Table_Main_Data=main.GetArray(null, null, bdCount, 2000);
                     log_text("Завершено чтение данных... "+ServerDate.getTime());
-                    log_text("Начало записи данных в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000)); 
-                    st_slave.insertByBlockPR(ChangeFieldsAR(Table_Main_Data), 100);
+                    log_text("Начало записи данных в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime()+" Диапазон "+String.valueOf(bdCount)+"..."+ String.valueOf(bdCount+2000));
+                    st_slave.insertByBlockPR(ChangeFieldsAR(Table_Main_Data), 100, true, base);
                     bdCount=bdCount+2000;
                     count=count-2000;
-                    log_text("Запись данных  завершена в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime());  
+                    log_text("Запись данных  завершена в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime());
                    }
+          base.commit();
+          log_text("Транзакция зафиксирована - таблица "+TableName+" заменена данными MSSQL "+ServerDate.getTime());
+      } catch (SQLException transEx) {
+          try {
+              base.rollback();
+              log_text("ОШИБКА - выполнен ROLLBACK, таблица "+TableName+" на сервере "+MainServer.get("IP").toString()+" не изменена");
+          } catch (SQLException ex2) {
+              Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          throw transEx;
+      } finally {
+          try {
+              base.setAutoCommit(oldAutoCommit);
+          } catch (SQLException ex2) {
+              Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          base.close();
+      }
   }   
   
   long stop=System.currentTimeMillis()-start;
@@ -314,231 +359,28 @@ public class SyncLots {
   SaveIntoBase st_control= new SaveIntoBase("mySql","synctablesrq",ControlServer);
   st_control.UpdatePR(usl,CurrentTable,"control");
        return log;
-   }
-   /**
-    * Удаляем пустые записи и дубликаты из данных таблицы RQ
-    * @param Data
-    * @return 
-    */
-  private HashMap ClearDataFraimRQ(ArrayList Data, String type){
-     HashMap result = new HashMap();
- 
-     ArrayList Data_rows = new ArrayList();
-      ArrayList Delete_rows = new ArrayList();
-       for (Object list_1:Data){
-           boolean del = false;
-          HashMap list_HM_1 = (HashMap)list_1;
-          if (list_HM_1.get("КодПартииЗаказаRQ")!=null){
-            if (!list_HM_1.get("КодПартииЗаказаRQ").toString().equals("0") & !list_HM_1.get("КодПартииЗаказаRQ").toString().equals("")){
-              if (list_HM_1.get("НомераИзделий")!=null){ //Проверяем наличие строчки номеров
-                  if(list_HM_1.get("НомераИзделий").toString().isEmpty()){
-                     Delete_rows.add(list_1); 
-                     del = true;
-                  }     
-              }
-              else { 
-                 Delete_rows.add(list_1); 
-                 del = true;
-              }
-             }
-             else {
-                  Delete_rows.add(list_1); 
-                  del = true; 
-                 }
-          }
-          else {
-             Delete_rows.add(list_1); 
-             del = true;  
-          }
-          if (!del){ 
-              int countD=0;
-            for (Object list_2:Data){
-            HashMap list_HM_2 = (HashMap)list_2;
-            if (!list_HM_1.get("Код").toString().equals(list_HM_2.get("Код").toString())){
-                if (list_HM_2.get("КодПартииЗаказаRQ")!=null){
-                    if (list_HM_1.get("КодПартииЗаказаRQ").toString().equals(list_HM_2.get("КодПартииЗаказаRQ").toString())){
-                        if (list_HM_1.get("НомераИзделий")!= null & list_HM_2.get("НомераИзделий")!= null){
-                            String[] item1 = list_HM_1.get("НомераИзделий").toString().split(",");
-                            String[] item2 = list_HM_2.get("НомераИзделий").toString().split(",");
-                            boolean isEqual = Arrays.equals(item1, item2);
-                            if (isEqual){
-                               if(list_HM_2.get("КодПартииИзвещенияRQ")!=null ){
-                                   if (list_HM_2.get("КодПартииИзвещенияRQ").toString().equals("0")){
-                                      if (!testDelArray(Data_rows,list_2,"RQ")){
-                                              Delete_rows.add(list_2); 
-                                             
-                                       }    
-                                      
-                                   }
-                                   else if (list_HM_1.get("КодПартииИзвещенияRQ") != null){
-                                       if (list_HM_1.get("КодПартииИзвещенияRQ").toString().equals("0")){
-                                         Delete_rows.add(list_1);  
-                                         del = true; 
-                                       }  
-                                   }
-                                   else {
-                                       Delete_rows.add(list_1);
-                                       del = true;  
-                                   }
-                               }
-                               else{
-                                  if (!testDelArray(Data_rows,list_2,"RQ")){
-                                              Delete_rows.add(list_2); 
-                                             
-                                       }  
-                                   
-                               }
-                            }
-                            
-                        }
-                    }
-                }    
-            }
-            countD++;
-            }
-           //System.out.println(list_HM_1.get("Код").toString()+"  "+ countD);
-       }
-        if (!del){
-         Data_rows.add(list_1);   
-        } 
-       }
-        HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data_rows, "Код");
-      for (Object row:Delete_rows){
-          HashMap row_h = (HashMap)row;
-          if (MYSQL_Data_Hash.containsKey(row_h.get("Код").toString())){
-              MYSQL_Data_Hash.remove(row_h.get("Код").toString());
-          }
-      }
-      ArrayList Data_Rows_m = new ArrayList<>(MYSQL_Data_Hash.values());
-          result.put("Data", Data_Rows_m);
-          result.put("Delete", Delete_rows);   
-
-      return result;
-  } 
-  /**
-   * Проверяет наличие удаляемой строки 
-   * @param delData
-   * @param newData
-   * @param type
-   * @return 
+   }  /**
+   * Удаляем пустые записи и дубликаты из данных таблицы RQ (MSSQL).
+   * Реализация вынесена в LotDedup (O(N), без утечек дублей, детерминированный
+   * результат) - см. docs/db_sync_changes.md. Семантика прежняя:
+   * мусорные строки (пустой код партии/номера) и дубликаты без кода извещения
+   * попадают в список удаления.
+   * @param Data - данные MSSQL (строки с полями Код, КодПартииЗаказаRQ, НомераИзделий)
+   * @param type - тип источника (совместимость со старой сигнатурой, не используется)
+   * @return HashMap: "Data" - оставшиеся строки, "Delete" - строки на удаление
    */
- private boolean testDelArray(ArrayList Data, Object newData, String type){
-     boolean result =  false;
-     String codeID;
-     if (type.equals("MySQL")){
-         codeID = "ID";
-     }
-     else{
-        codeID = "Код"; 
-     }
-     HashMap Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data, codeID);
-     HashMap newdata_hash = (HashMap)newData;
-     if (Data_Hash.containsKey(newdata_hash.get(codeID).toString())){
-         result = true;
-     }
-     
-     return result;
- }  
- /**
-  * Удаляем пустые записи и дубликаты из данных таблицы
-  * @param Data
-  * @return 
-  */  
-  private HashMap ClearDataFraim(ArrayList Data){
-      HashMap result = new HashMap();
-   ArrayList Delete_rows = new ArrayList();
-   ArrayList Data_rows = new ArrayList();
-      for (Object list_1:Data){
-          boolean del = false;
-          HashMap list_HM_1 = (HashMap)list_1;
-          if (!list_HM_1.get("LotCode").toString().equals("0") & !list_HM_1.get("LotCode").toString().equals("")){
-              if (list_HM_1.get("Numbers")!=null){ //Проверяем наличие строчки номеров
-                  if(list_HM_1.get("Numbers").toString().isEmpty()){
-                     Delete_rows.add(list_1); 
-                     del = true;
-                  }     
-              }
-              else { 
-                 Delete_rows.add(list_1); 
-                 del = true;
-              }
-          }
-          else {
-              Delete_rows.add(list_1);
-              del = true;
-          }
-          //Проверяем на дубликаты
-         if (!del){ 
-             int countD=0;
-            for (Object list_2:Data){
-                
-            HashMap list_HM_2 = (HashMap)list_2;
-            
-            if (!list_HM_1.get("ID").toString().equals(list_HM_2.get("ID").toString())){
-                if (list_HM_2.get("LotCode")!=null){
-                    if (list_HM_1.get("LotCode").toString().equals(list_HM_2.get("LotCode").toString())){
-                        if (list_HM_1.get("Numbers")!= null & list_HM_2.get("Numbers")!= null){
-                            String[] item1 = list_HM_1.get("Numbers").toString().split(",");
-                            String[] item2 = list_HM_2.get("Numbers").toString().split(",");
-                            boolean isEqual = Arrays.equals(item1, item2);
-                            if (isEqual){
-                               if(list_HM_2.get("Извещение")!=null ){
-                                   if (list_HM_2.get("Извещение").toString().equals("0")){
-                                       if (!testDelArray(Data_rows,list_2,"MySQL")){
-                                              Delete_rows.add(list_2); 
-                                             
-                                       }  
-                                               // del = true;
-                                   }
-                                   else if (list_HM_1.get("Извещение") != null){
-                                       if (list_HM_1.get("Извещение").toString().equals("0")){
-                                         Delete_rows.add(list_1);
-                                         
-                                         del = true;
-                                       }  
-                                   }
-                                   else {
-                                       Delete_rows.add(list_1);
-                                       
-                                       del = true;
-                                   }
-                               }
-                               else{
-                                   if (!testDelArray(Data_rows,list_2,"MySQL")){
-                                              Delete_rows.add(list_2); 
-                                             
-                                       } 
-                                  
-                                  //del = true;
-                               }
-                            }
-                            
-                        }
-                    }
-                }    
-            }
-            countD++;
-            }
-          //System.out.println(list_HM_1.get("ID").toString()+"  "+ countD);
-       }
-        if (!del){
-         Data_rows.add(list_1);   
-        } 
-      }     
-      
-      HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Data_rows, "ID");
-      for (Object row:Delete_rows){
-          HashMap row_h = (HashMap)row;
-          if (MYSQL_Data_Hash.containsKey(row_h.get("ID").toString())){
-              MYSQL_Data_Hash.remove(row_h.get("ID").toString());
-          }
-      }
-      ArrayList Data_Rows_m = new ArrayList<>(MYSQL_Data_Hash.values());
-          result.put("Data", Data_Rows_m);
-          result.put("Delete", Delete_rows);     
-   
-   return result;
-  } 
+  public HashMap ClearDataFraimRQ(ArrayList Data, String type){
+      return LotDedup.clearDataFraimRQ(Data);
+  }
+  /**
+   * Удаляем пустые записи и дубликаты из данных таблицы (mySQL).
+   * Реализация вынесена в LotDedup (см. ClearDataFraimRQ).
+   * @param Data - данные mySQL (строки с полями ID, LotCode, Numbers, Извещение)
+   * @return HashMap: "Data" - оставшиеся строки, "Delete" - строки на удаление
+   */
+  public HashMap ClearDataFraim(ArrayList Data){
+      return LotDedup.clearDataFraimMySQL(Data);
+  }
   /**
    * 
    * @param Sql_data - Данные mysql
@@ -589,10 +431,12 @@ public class SyncLots {
            boolean ex=false;
            boolean ex_up=false;
            HashMap temp=(HashMap)msql;
+           String lotCode=temp.get("LotCode")==null?"":temp.get("LotCode").toString();
+           boolean lotCodeJunk=lotCode.equals("0")||lotCode.equals("");
            if (RQ_Data_Hash.containsKey(temp.get("ID").toString())){
                HashMap tempRQ=(HashMap)RQ_Data_Hash.get(temp.get("ID").toString());
-               //Проверяем на наличие кода партии заказа 
-               if (!temp.get("LotCode").toString().equals("0") & !temp.get("LotCode").toString().equals("")){
+               //Проверяем на наличие кода партии заказа
+               if (!lotCodeJunk){
                  //Проверяем что код партии извещения в RQ не равен null  
                 if (tempRQ.get("КодПартииИзвещенияRQ")!=null){ 
                     if (!tempRQ.get("КодПартииИзвещенияRQ").toString().equals("0")){ // Проверяем что значение не равно 0
@@ -619,7 +463,7 @@ public class SyncLots {
                           ex_up = true;
                           //UPDATE_SQL_Data.add(temp);
                       }
-                      if (!temp.get("Numbers").toString().isEmpty()){
+                      if (temp.get("Numbers")!=null && !temp.get("Numbers").toString().isEmpty()){
                           if (!temp.get("Numbers").toString().equals(tempRQ.get("НомераИзделий").toString())){
                               temp.put("Numbers", tempRQ.get("НомераИзделий").toString());
                               ex_up = true;
@@ -632,8 +476,16 @@ public class SyncLots {
                    ex=true;
                }
                else {
-                   Delete_SQL_Data.add(temp);
-                   
+                   //ИСПРАВЛЕНО: строки, отсутствующие в RQ, удалялись из mySQL даже
+                   //если они сейчас же копируются в MSSQL (ветка !ex ниже). Строка
+                   //"кочевала" между базами и воссоздавалась с обнуленным состоянием
+                   //(Use=0, Извещение=0). Теперь из mySQL удаляются только строки-мусор
+                   //(пустой код партии), а содержательные строки остаются - в
+                   //следующем цикле они будут обновлены из MSSQL через UPDATE_SQL.
+                   if (lotCodeJunk){
+                       Delete_SQL_Data.add(temp);
+                   }
+
                }
               }
               if (ex_up){
@@ -641,12 +493,12 @@ public class SyncLots {
               }
            
               if (!ex){
-                  if (!temp.get("LotCode").toString().equals("0") & !temp.get("LotCode").toString().equals("")){
+                  if (!lotCodeJunk){
                      HashMap temp2= new HashMap();
                      temp2.put("Код", temp.get("ID").toString());
-                     temp2.put("КодПартииЗаказаRQ",temp.get("LotCode").toString());
-                     temp2.put("НомераИзделий", temp.get("Numbers").toString());
-                     temp2.put("Количество", temp.get("Count").toString());
+                     temp2.put("КодПартииЗаказаRQ",lotCode);
+                     temp2.put("НомераИзделий", temp.get("Numbers")==null?"":temp.get("Numbers").toString());
+                     temp2.put("Количество", temp.get("Count")==null?"0":temp.get("Count").toString());
                      New_RQ_Data.add(temp2);
                   }
               }
@@ -868,20 +720,170 @@ public class SyncLots {
            ArrayList tempMS=t.GetColumnNames();
            ArrayList tempSql=t1.GetColumnNames();
            if (tempMS.size()!=tempSql.size()){
-               log_text("ОШИБКА Несовпадения полей приемной таблицы и таблицы источника ");
+               log_text("Несовпадение числа полей таблицы источника и приемной таблицы");
                log_text("MSSQL "+TableNames.get(TableSql).toString()+"---"+String.valueOf(tempMS.size()));
                log_text("mySQL "+TableSql+"---"+String.valueOf(tempSql.size()));
-               Loging.MS_DB_LOG(MainServer, ControlServer,"Ошибка "+TableSql, StringUtils.join(log, "/n"));
+               //**********************************************************************
+               // ДОБАВЛЕНО: в mySQL автоматически добавляются недостающие колонки
+               // по структуре MSSQL. Структура MSSQL не изменяется - только mySQL.
+               // Раньше здесь просто писалась ошибка, TableFields оставался пустым
+               // и синхронизация падала с NPE при первой же строке данных.
+               //**********************************************************************
+               ArrayList added=checkAndAddMissingColumns();
+               if (!added.isEmpty()){
+                   tempSql=t1.GetColumnNames(); // перечитываем колонки mySQL после ALTER
+               }
            }
-           else {
-              result=Utility.ArrayList_To_HashMap(tempMS, tempSql); 
-           }       
+           //Формируем соответствие полей: колонки с одинаковым именем маппятся
+           //напрямую, остальные - по позиции (прежнее поведение)
+           HashMap mySqlSet= new HashMap();
+           for (Object col:tempSql){
+               mySqlSet.put(col.toString(), Boolean.TRUE);
+           }
+           for (int i=0;i<tempMS.size() && i<tempSql.size();i++){
+               String msCol=tempMS.get(i).toString();
+               String myCol=tempSql.get(i).toString();
+               if (mySqlSet.containsKey(msCol) && !msCol.equals(myCol)){
+                   // в mySQL есть колонка с таким же именем - маппим по имени
+                   result.put(msCol, msCol);
+               }
+               else {
+                   result.put(msCol, myCol);
+               }
+           }
+           // колонки mySQL, совпадающие по имени с колонками MSSQL за пределами
+           // позиционного диапазона (добавленные ранее), тоже маппятся по имени
+           for (int i=tempSql.size();i<tempMS.size();i++){
+               String msCol=tempMS.get(i).toString();
+               if (mySqlSet.containsKey(msCol)){
+                   result.put(msCol, msCol);
+               }
+           }
         } catch (SQLException ex) {
             Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
         }
-       
-        
+
+
         return result;
+    }
+
+    /**
+     * Проверяет наличие в mySQL-таблице всех колонок таблицы MSSQL и добавляет
+     * недостающие (ALTER TABLE ADD COLUMN). Структура MSSQL НЕ изменяется.
+     *
+     * Соответствие типов MSSQL -> mySQL:
+     *   int/bigint/smallint/tinyint  -> INT/BIGINT/SMALLINT/TINYINT
+     *   bit                          -> TINYINT(1)
+     *   nvarchar/varchar/char        -> VARCHAR(n)/CHAR(n) по точности JDBC
+     *   text/ntext                   -> TEXT
+     *   datetime/smalldatetime/date  -> CHAR(30) (в проекте даты хранятся строками)
+     *   float/real                   -> DOUBLE
+     *   decimal/numeric/money        -> DECIMAL(p,s)
+     *   uniqueidentifier             -> CHAR(36)
+     *   binary/varbinary             -> BLOB
+     *
+     * @return ArrayList<String> - список добавленных колонок ("имя тип")
+     */
+    public ArrayList checkAndAddMissingColumns(){
+        ArrayList added= new ArrayList();
+        try {
+            String msTable=TableNames.get(TableSql).toString();
+            GetElementsArray t = new GetElementsArray("MSSql",msTable);
+            GetElementsArray t1 = new GetElementsArray("mySql",TableSql);
+            ArrayList msMeta=t.getColumnsMeta();
+            ArrayList myCols=t1.GetColumnNames();
+            HashMap myColsSet= new HashMap();
+            for (Object col:myCols){
+                myColsSet.put(col.toString(), Boolean.TRUE);
+            }
+            Connection base=Connect.getConnection("mySql", MainServer);
+            try (Statement st=base.createStatement()){
+                for (Object metaObj:msMeta){
+                    HashMap col=(HashMap)metaObj;
+                    String colName=col.get("name").toString();
+                    if (myColsSet.containsKey(colName)){
+                        continue;
+                    }
+                    String myType=mapMSSQLTypeToMySQL(col);
+                    String sql="ALTER TABLE `"+TableSql+"` ADD COLUMN `"+colName+"` "+myType+" NULL";
+                    log_text("В mySQL таблице "+TableSql+" отсутствует колонка ["+colName+"] из MSSQL - добавляем ("+myType+")");
+                    st.executeUpdate(sql);
+                    added.add(colName+" "+myType);
+                    log_text("Колонка ["+colName+"] добавлена в "+TableSql+" на сервере "+MainServer.get("IP").toString());
+                }
+            } finally {
+                base.close();
+            }
+        } catch (SQLException ex) {
+            log_text("ОШИБКА добавления недостающих колонок в "+TableSql+": "+ex.toString());
+            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        return added;
+    }
+
+    /** Преобразует тип колонки MSSQL в тип mySQL (по метаданным JDBC). */
+    private String mapMSSQLTypeToMySQL(HashMap colMeta){
+        String type=colMeta.get("type").toString().toLowerCase();
+        int precision=0;
+        int scale=0;
+        try {
+            precision=Integer.parseInt(colMeta.get("precision").toString());
+        } catch (Exception e) {
+            precision=0;
+        }
+        try {
+            scale=Integer.parseInt(colMeta.get("scale").toString());
+        } catch (Exception e) {
+            scale=0;
+        }
+        if (type.equals("int") || type.equals("integer")){
+            return "INT";
+        }
+        if (type.equals("bigint")){
+            return "BIGINT";
+        }
+        if (type.equals("smallint")){
+            return "SMALLINT";
+        }
+        if (type.equals("tinyint")){
+            return "TINYINT";
+        }
+        if (type.equals("bit")){
+            return "TINYINT(1)";
+        }
+        if (type.equals("nvarchar") || type.equals("varchar") || type.equals("nchar") || type.equals("char")){
+            if (precision>0 && precision<=20000){
+                String base=type.contains("char") && !type.contains("var") ? "CHAR" : "VARCHAR";
+                return base+"("+precision+")";
+            }
+            return "TEXT";
+        }
+        if (type.equals("text") || type.equals("ntext")){
+            return "TEXT";
+        }
+        if (type.equals("datetime") || type.equals("smalldatetime") || type.equals("date") || type.equals("time") || type.equals("datetime2")){
+            return "CHAR(30)"; // в проекте даты хранятся строками (см. GetColumnNames)
+        }
+        if (type.equals("float") || type.equals("real")){
+            return "DOUBLE";
+        }
+        if (type.equals("decimal") || type.equals("numeric")){
+            if (precision>0){
+                return "DECIMAL("+precision+","+(scale>0?scale:0)+")";
+            }
+            return "DECIMAL(19,4)";
+        }
+        if (type.equals("money") || type.equals("smallmoney")){
+            return "DECIMAL(19,4)";
+        }
+        if (type.equals("uniqueidentifier")){
+            return "CHAR(36)";
+        }
+        if (type.equals("binary") || type.equals("varbinary") || type.equals("image")){
+            return "BLOB";
+        }
+        // неизвестный тип - строка достаточной длины
+        return precision>0 && precision<=255 ? "VARCHAR("+precision+")" : "TEXT";
     }
  
     private Vector ChangeFields(ArrayList Data){
@@ -897,24 +899,36 @@ public class SyncLots {
             Set gg=temp.keySet();
             Object[] te=gg.toArray();
             for (Object key:te){
+              // ДОБАВЛЕНО: защита от колонок MSSQL, отсутствующих в таблице
+              // соответствий (раньше здесь был NPE и падала вся синхронизация)
+              Object mapped=TableFields.get(key);
+              if (mapped==null){
+                  if (!WarnedUnknownFields.contains(key.toString())){
+                      WarnedUnknownFields.add(key.toString());
+                      log_text("Внимание: колонка ["+key.toString()+"] MSSQL отсутствует в таблице соответствий - данные колонки не переносятся");
+                  }
+                  continue;
+              }
               if (temp.get(key)!=null){
                  String Kkey;
                      if (temp.get(key).toString().contains("'")){
-                            Kkey=temp.get(key).toString().replaceAll("'", "*");  
+                            Kkey=temp.get(key).toString().replaceAll("'", "*");
                         }
                     else {
                        Kkey= temp.get(key).toString();
-                     }    
-                out.put(TableFields.get(key).toString(), Kkey);
+                     }
+                out.put(mapped.toString(), Kkey);
               }
               else {
-               out.put(TableFields.get(key).toString(), temp.get(key));   
+               out.put(mapped.toString(), temp.get(key));
               }
-            } 
+            }
             data.add(out);
-        } 
-       return data; 
+        }
+       return data;
     }
+    /** Ключи MSSQL, отсутствие которых в таблице соответствий уже логировалось */
+    private static final java.util.HashSet<String> WarnedUnknownFields= new java.util.HashSet<String>();
     /**
      * Удаление строк из таблицы синхронизации для mysql
      * @param Data
@@ -937,25 +951,34 @@ public class SyncLots {
         return result; 
     }
     /**
-     * Удаляет записи из таблицы RQ
-     * @param Data
-     * @return 
+     * Удаляет записи из таблицы RQ (MSSQL).
+     * ИСПРАВЛЕНО: удаление выполняется одной транзакцией (SaveIntoBase.deleteBatchMSSQL)
+     * - при сбое выполняется ROLLBACK и исключается частичное удаление.
+     * @param Data - строки на удаление (с полем Код)
+     * @return TRUE если операция выполнена успешно
      */
     public boolean DeleteRQ(ArrayList Data){
         boolean result= false;
-        SaveIntoBase t = new SaveIntoBase("MSSql",TableNames.get(TableSql).toString());
+        ArrayList keys= new ArrayList();
         for (Object rec:Data){
             HashMap temp=(HashMap)rec;
-            HashMap usl = new HashMap();
-            usl.put("Код", temp.get("Код").toString());
-            try {
-                t.deleteRQ(usl);
-            } catch (SQLException ex) {
-                Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            if (temp.get("Код")!=null){
+                keys.add(temp.get("Код"));
             }
         }
-        
-        return result; 
+        if (keys.isEmpty()){
+            return true;
+        }
+        SaveIntoBase t = new SaveIntoBase("MSSql",TableNames.get(TableSql).toString());
+        try {
+            int deleted=t.deleteBatchMSSQL("Код", keys);
+            log_text("Удалено строк из MSSQL (транзакционно): "+String.valueOf(deleted));
+            result=true;
+        } catch (SQLException ex) {
+            log_text("ОШИБКА удаления строк из MSSQL (ROLLBACK): "+ex.toString());
+            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        return result;
     } 
     
     public boolean UpdateSql(ArrayList Data){
@@ -975,27 +998,47 @@ public class SyncLots {
     }
     public boolean writeSql(ArrayList Data){
         boolean result= false;
+        int ok=0;
+        int fail=0;
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
-        try {
            for (Object rec:Data){
-               t.insert((HashMap)rec);
-           } 
-           //result= t.insertByBlockPR(Data, 50);
-        } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
-        }
+               // ДОБАВЛЕНО: построчная обработка ошибок - сбой одной строки
+               // не прерывает перенос остальных
+               try {
+                   t.insert((HashMap)rec);
+                   ok++;
+               } catch (SQLException ex) {
+                   fail++;
+                   log_text("ОШИБКА записи строки в mySQL "+TableSql+": "+ex.toString());
+                   Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+               }
+           }
+           if (Data!=null && !Data.isEmpty()){
+               log_text("Записано строк в mySQL: "+String.valueOf(ok)+(fail>0?", ошибок: "+String.valueOf(fail):""));
+           }
+           result=fail==0;
         return result;
     }
     public boolean writeMSSQL(Vector Data){
-       boolean result= false; 
+       boolean result= false;
+       if (Data==null || Data.isEmpty()){
+           return true;
+       }
+       // ИСПРАВЛЕНО: запись в MSSQL выполняется одной транзакцией
+       // (SaveIntoBase.insertBatchMSSQL) - при сбое ROLLBACK, частичная запись
+       // и порча данных исключены. Раньше каждая строка писалась отдельным
+       // соединением с autocommit.
        SaveIntoBase t = new SaveIntoBase("MSSql",TableNames.get(TableSql).toString());
        try {
-           result= t.insert(Data);
+           ArrayList arr= new ArrayList(Data);
+           result= t.insertBatchMSSQL(arr, 500);
+           log_text("Записано строк в MSSQL (транзакционно): "+String.valueOf(arr.size()));
         } catch (SQLException ex) {
+            log_text("ОШИБКА записи в MSSQL (ROLLBACK): "+ex.toString());
             Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
         }
-       
-      return result;  
+
+      return result;
     }
    public boolean writeAll(ArrayList Data){
       boolean result= false; 

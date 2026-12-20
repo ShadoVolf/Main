@@ -48,6 +48,15 @@ public class DB_SYNC_SERVER implements Runnable{
    public ArrayList getLog(){
        return log;
    }
+   /**
+    * Запись в лог: буфер класса + консоль + живой веб-лог (SyncLogHub)
+    * @param mes - сообщение
+    */
+   private void log_text(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       SyncLogHub.log(SyncLogHub.MYSQL, mes);
+   }
    public void setStatus(String Status){
        db.setServerSyncStatus(ControlServer, SlaveServer, Status);     
    }
@@ -66,7 +75,7 @@ public class DB_SYNC_SERVER implements Runnable{
 //*******************************************************************************************
 log= new ArrayList();
 long start=System.currentTimeMillis();
-log.add("Запущена сихронизация IP "+ SlaveServer.get("IP").toString());
+log_text("Запущена сихронизация IP "+ SlaveServer.get("IP").toString());
 db.setServerWorkStatus(ControlServer, SlaveServer, true);
 ArrayList TableNames = null;
 
@@ -75,7 +84,13 @@ try {
 } catch (SQLException ex) {
     Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
 }
-log.add("Список таблиц сервера");
+// ДОБАВЛЕНО: защита от нечитаемого списка таблиц (раньше - NPE на log.addAll)
+if (TableNames==null){
+    log_text("ОШИБКА: не удалось получить список таблиц сервера "+SlaveServer.get("IP").toString()+" - цикл синхронизации прерван");
+    db.setServerWorkStatus(ControlServer, SlaveServer, false);
+    return;
+}
+log_text("Список таблиц сервера");
 log.addAll(TableNames);
 
 
@@ -85,7 +100,7 @@ log.addAll(TableNames);
 while (it.hasNext()){
     HashMap CurrentTable= (HashMap)it.next();
     String TableName=CurrentTable.get("Table_Name").toString();
-    log.add("Проверка статуса синхронизации таблицы ["+TableName+"]");
+    log_text("Проверка статуса синхронизации таблицы ["+TableName+"]");
     
     boolean isTableExist=false;
     if (TableNames.contains(TableName)){
@@ -97,12 +112,12 @@ while (it.hasNext()){
     }
     else {   
         if (db.CreateTableIfNotExist(TableName,SlaveServer,"sql_db_tables")){
-          log.add("Создана Таблица ["+TableName+"] ");  
+          log_text("Создана Таблица ["+TableName+"] ");  
           TableName=CurrentTable.get("Table_Name").toString().toLowerCase();
           isTableExist=true;
         }
         else {
-           log.add("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере!!!!"); 
+           log_text("ОШИБКА Таблица ["+TableName+"] отсутствует на сервере!!!!"); 
         }
         
     }
@@ -114,10 +129,23 @@ while (it.hasNext()){
         } catch (SQLException ex) {
             Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
         }
-        
-        log.add("Статус синхронизации таблицы ["+TableName+"] "+CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString()+" %");
-        log.add("Число строк таблицы ["+TableName+"] "+CurrentTable.get("Row_Count").toString());
-        double SyncStatus=Double.valueOf(CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString());
+        // ДОБАВЛЕНО: таблица не привязана к этому Slave в bd_sync_tables -
+        // раньше дальше было NPE ("Servernull_Sync_Status")
+        if (ServerNumber==null || CurrentTable==null || CurrentTable.isEmpty()
+                || CurrentTable.get("Server"+ServerNumber+"_Sync_Status")==null
+                || CurrentTable.get("SyncType")==null){
+            log_text("Таблица ["+TableName+"] не привязана к серверу "+SlaveServer.get("IP").toString()+" в bd_sync_tables - пропущена");
+            continue;
+        }
+        log_text("Статус синхронизации таблицы ["+TableName+"] "+CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString()+" %");
+        log_text("Число строк таблицы ["+TableName+"] "+CurrentTable.get("Row_Count").toString());
+        double SyncStatus;
+        try {
+            SyncStatus=Double.valueOf(CurrentTable.get("Server"+ServerNumber+"_Sync_Status").toString());
+        } catch (NumberFormatException ex) {
+            log_text("ОШИБКА статуса синхронизации таблицы ["+TableName+"] - пропущена: "+ex.toString());
+            continue;
+        }
         Table ttt = new Table();
         ttt.print_table_Status(CurrentTable, ServerNumber);
         if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").toString().equals("1")) {          
@@ -125,11 +153,11 @@ while (it.hasNext()){
             //************************************************************************************************
             //Проверяем свободна ли текущая таблица и если нет ждем с интревалом в 20 сек. но не более 5 минут пока освободится
             //**************************************************************************************************************      
-            while (CurrentTable.get("Work").toString().equals("1") & count< 10){
+            while (CurrentTable.get("Work")!=null && CurrentTable.get("Work").toString().equals("1") & count< 10){
                 try {
                     Thread.sleep(20000);
                     CurrentTable.put("Work",db.getSyncTableStatus(ControlServer, TableName));
-                    log.add("Ожидание таблицы 20 сек"+TableName);
+                    log_text("Ожидание таблицы 20 сек"+TableName);
                 } catch (InterruptedException ex) {
                     Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -174,11 +202,11 @@ while (it.hasNext()){
             
         }
         else{
-            log.add("Таблица ["+TableName+"] Синхронизированна");
+            log_text("Таблица ["+TableName+"] Синхронизированна");
         }
     }
     else {
-        log.add("Таблица "+TableName+" Отсуствует на сервере "+SlaveServer.get("IP").toString());
+        log_text("Таблица "+TableName+" Отсуствует на сервере "+SlaveServer.get("IP").toString());
         NoTableData.add(TableName);
     }
 }

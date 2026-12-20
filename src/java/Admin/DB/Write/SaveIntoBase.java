@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.Vector;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  *
@@ -74,11 +76,11 @@ public class SaveIntoBase extends Connect{
      }
      else {
          open="";
-         close="";   
+         close="";
      }
         Set gg=Data.keySet();
         Object[] te=gg.toArray();
-        
+
            result="Insert into "+open+Table +close+" ("+open;
                  for (int i=0;i<Data.size();i++){
                       result=result+te[i]+close+","+open;
@@ -93,9 +95,9 @@ public class SaveIntoBase extends Connect{
                         temp="0";
                     }
                       result=result+temp+"','";
-                  }  
+                  }
                 result=result.substring(0,result.length()-2)+")";
-     
+
      return result;
  }
  public boolean insertMSSQL(HashMap Data) throws SQLException{
@@ -130,15 +132,26 @@ public class SaveIntoBase extends Connect{
       return insertByBlockPR(new ArrayList(Data),BlockSize);
   }
   /**
-   * 
+   *
    * @param Data Данные вставки
    * @return Возвращает строку вставки в БД
    */
   private StringBuilder getInsertString(HashMap Data){
+      return getInsertString(Data,false);
+  }
+  /**
+   *
+   * @param Data Данные вставки
+   * @param Ignore true - INSERT IGNORE (MySQL): строка с существующим ключом
+   *               пропускается вместо ошибки дубликата
+   * @return Возвращает строку вставки в БД
+   */
+  private StringBuilder getInsertString(HashMap Data, boolean Ignore){
       StringBuilder sql = new StringBuilder();
       Set gg=Data.keySet();
             Object[] te=gg.toArray();
-            sql.append("Insert INTO ").append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
+            sql.append(Ignore && "mySql".equals(DBType) ? "Insert IGNORE INTO " : "Insert INTO ")
+            .append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
             sql.append(" (");
             for (int i=0;i<Data.size();i++){
                 sql.append(Utils.Utility.getDBSeparator(DBType)[0]).append(te[i]).append(Utils.Utility.getDBSeparator(DBType)[1]).append(",");
@@ -197,6 +210,19 @@ public class SaveIntoBase extends Connect{
  * @throws SQLException 
  */
   public boolean insertByBlockPR(ArrayList DataArray, int BlockSize) throws SQLException{
+      return insertByBlockPR(DataArray,BlockSize,false);
+  }
+  /**
+   *
+   * @param DataArray Данные вставки
+   * @param BlockSize - Размер блока добавления
+   * @param Ignore true - INSERT IGNORE для MySQL: строки с уже существующим
+   *               первичным ключом пропускаются (защита от падения
+   *               синхронизации на дубликатах)
+   * @return TRUE если операция прошла успешно
+   * @throws SQLException
+   */
+  public boolean insertByBlockPR(ArrayList DataArray, int BlockSize, boolean Ignore) throws SQLException{
       boolean result =false;
       StringBuilder sql;
       try (Connection base = Connect.getConnection(DBType, Server)) {
@@ -205,7 +231,7 @@ public class SaveIntoBase extends Connect{
               HashMap Data=(HashMap)DataArray.get(0);
               Set gg=Data.keySet();
               Object[] te=gg.toArray();
-              sql=getInsertString(Data);
+              sql=getInsertString(Data,Ignore);
               String sql_str=sql.toString();
               st=base.prepareStatement(sql_str);
                  for (int j=0; j<DataArray.size();j++){
@@ -225,13 +251,237 @@ public class SaveIntoBase extends Connect{
                        if (j % BlockSize == 0 || j == DataArray.size()-1){
                          st.executeBatch();
                         }
-                   }  
-            }   
+                   }
+            }
           result=true;
-                      
+
       }
-      
+
       return result;
+  }
+  /**
+   * Транзакционная полная замена содержимого таблицы (MySQL).
+   *
+   * Используется вместо связки TRUNCATE + поэтапная вставка в FULL-синхронизации:
+   * очистка и запись выполняются в одной транзакции, при любом сбое
+   * выполняется ROLLBACK и данные таблицы остаются в прежнем состоянии -
+   * потеря данных при сбое исключена.
+   *
+   * @param DataArray - Данные вставки (ArrayList из HashMap)
+   * @param BlockSize - Размер блока вставки
+   * @return TRUE если замена выполнена успешно
+   * @throws SQLException
+   */
+  public boolean transactionalReplace(ArrayList DataArray, int BlockSize) throws SQLException{
+      boolean result=false;
+      Connection base = Connect.getConnection(DBType, Server);
+      boolean oldAutoCommit=base.getAutoCommit();
+      try {
+          base.setAutoCommit(false);
+          try (Statement st = base.createStatement()) {
+              StringBuilder sql= new StringBuilder("DELETE FROM ");
+              sql.append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
+              st.executeUpdate(sql.toString());
+          }
+          insertByBlockPR(DataArray, BlockSize, true, base);
+          base.commit();
+          result=true;
+      } catch (SQLException ex) {
+          try {
+              base.rollback();
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          throw ex;
+      } finally {
+          try {
+              base.setAutoCommit(oldAutoCommit);
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          base.close();
+      }
+      return result;
+  }
+  /**
+   * Вариант insertByBlockPR на заданном соединении (используется транзакционными
+   * методами, соединение не закрывают).
+   */
+  public boolean insertByBlockPR(ArrayList DataArray, int BlockSize, boolean Ignore, Connection base) throws SQLException{
+      boolean result =false;
+      PreparedStatement st=null;
+      try {
+            if (DataArray.size()>0){
+              HashMap Data=(HashMap)DataArray.get(0);
+              Set gg=Data.keySet();
+              Object[] te=gg.toArray();
+              String sql_str=getInsertString(Data,Ignore).toString();
+              st=base.prepareStatement(sql_str);
+                 for (int j=0; j<DataArray.size();j++){
+                    HashMap tempData=(HashMap)DataArray.get(j);
+                    Set gg1=tempData.keySet();
+                    Object[] te1=gg1.toArray();
+                        for (int i=0;i<Data.size();i++){
+                           int k1=i+1;
+                              if (tempData.get(te1[i])!=null){
+                                 st.setString(k1, tempData.get(te1[i]).toString());
+                                }
+                              else  {
+                                 st.setNull(k1, java.sql.Types.VARCHAR);
+                               }
+                           }
+                      st.addBatch();
+                       if (j % BlockSize == 0 || j == DataArray.size()-1){
+                         st.executeBatch();
+                        }
+                   }
+            }
+          result=true;
+      } finally {
+          if (st!=null) st.close();
+      }
+      return result;
+  }
+  /**
+   * Транзакционная запись блока строк в MSSQL.
+   *
+   * Все строки записываются в ОДНОЙ транзакции на одном соединении: при сбое
+   * выполняется ROLLBACK и таблица MSSQL остается в исходном состоянии -
+   * частичная запись (потеря/порча данных при сбое) исключена. Структура БД
+   * MSSQL не изменяется.
+   *
+   * @param DataArray - Данные вставки (ArrayList из HashMap)
+   * @param BlockSize - Размер блока вставки
+   * @return TRUE если запись выполнена успешно
+   * @throws SQLException
+   */
+  public boolean insertBatchMSSQL(ArrayList DataArray, int BlockSize) throws SQLException{
+      boolean result=false;
+      Connection base = Connect.getConnection("MSSql", Server);
+      boolean oldAutoCommit=base.getAutoCommit();
+      PreparedStatement st=null;
+      try {
+          base.setAutoCommit(false);
+          if (DataArray.size()>0){
+              HashMap Data=(HashMap)DataArray.get(0);
+              // запрос строится напрямую с квадратными скобками MSSQL
+              String sql_str=buildMSSQLInsertString(Data);
+              st=base.prepareStatement(sql_str);
+              Set gg=Data.keySet();
+              Object[] te=gg.toArray();
+              for (int j=0; j<DataArray.size();j++){
+                  HashMap tempData=(HashMap)DataArray.get(j);
+                  Set gg1=tempData.keySet();
+                  Object[] te1=gg1.toArray();
+                  for (int i=0;i<Data.size();i++){
+                      int k1=i+1;
+                      if (tempData.get(te1[i])!=null){
+                          st.setString(k1, tempData.get(te1[i]).toString());
+                      }
+                      else  {
+                          st.setNull(k1, java.sql.Types.VARCHAR);
+                      }
+                  }
+                  st.addBatch();
+                  if (j % BlockSize == 0 || j == DataArray.size()-1){
+                      st.executeBatch();
+                  }
+              }
+          }
+          base.commit();
+          result=true;
+      } catch (SQLException ex) {
+          try {
+              base.rollback();
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          throw ex;
+      } finally {
+          if (st!=null) st.close();
+          try {
+              base.setAutoCommit(oldAutoCommit);
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          base.close();
+      }
+      return result;
+  }
+  /** INSERT-запрос для MSSQL с квадратными скобками и плейсхолдерами. */
+  private String buildMSSQLInsertString(HashMap Data){
+      Set gg=Data.keySet();
+      Object[] te=gg.toArray();
+      StringBuilder sql=new StringBuilder();
+      sql.append("Insert INTO [").append(Table).append("] (");
+      for (int i=0;i<Data.size();i++){
+          sql.append("[").append(te[i]).append("],");
+      }
+      sql.delete(sql.length()-1, sql.length());
+      sql.append(") VALUES (");
+      for (int i=0;i<Data.size();i++){
+          sql.append("?,");
+      }
+      sql.delete(sql.length()-1, sql.length());
+      sql.append(")");
+      return sql.toString();
+  }
+  /**
+   * Транзакционное удаление строк из MSSQL по списку значений ключа.
+   *
+   * Все удаления выполняются в ОДНОЙ транзакции: при сбое ROLLBACK -
+   * часть строк не останется удаленной при незавершенной операции.
+   *
+   * @param KeyField - Имя ключевого поля
+   * @param KeyValues - Список значений ключа на удаление
+   * @return Число удаленных строк
+   * @throws SQLException
+   */
+  public int deleteBatchMSSQL(String KeyField, ArrayList KeyValues) throws SQLException{
+      int deleted=0;
+      if (KeyValues==null || KeyValues.isEmpty()){
+          return 0;
+      }
+      Connection base = Connect.getConnection("MSSql", Server);
+      boolean oldAutoCommit=base.getAutoCommit();
+      PreparedStatement st=null;
+      try {
+          base.setAutoCommit(false);
+          String sql="Delete from ["+Table+"] where ["+KeyField+"]= ?";
+          st=base.prepareStatement(sql);
+          for (int i=0;i<KeyValues.size();i++){
+              Object val=KeyValues.get(i);
+              if (val!=null){
+                  st.setString(1, val.toString());
+              } else {
+                  st.setNull(1, java.sql.Types.VARCHAR);
+              }
+              st.addBatch();
+              if (i % 500 == 0 || i == KeyValues.size()-1){
+                  int[] res=st.executeBatch();
+                  for (int k=0;k<res.length;k++){
+                      if (res[k]>0) deleted=deleted+res[k];
+                  }
+              }
+          }
+          base.commit();
+      } catch (SQLException ex) {
+          try {
+              base.rollback();
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          throw ex;
+      } finally {
+          if (st!=null) st.close();
+          try {
+              base.setAutoCommit(oldAutoCommit);
+          } catch (SQLException ex2) {
+              Logger.getLogger(SaveIntoBase.class.getName()).log(Level.SEVERE, null, ex2);
+          }
+          base.close();
+      }
+      return deleted;
   }
   /**
    * 

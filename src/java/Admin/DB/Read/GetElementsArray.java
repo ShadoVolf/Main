@@ -175,7 +175,14 @@ public class GetElementsArray extends Connect{
                  String index=getPrimaryKey(shema);
                  builder.append("*");
                  builder.append(" from ").append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
-                 builder.append(" LIMIT ").append("0");
+                 // MySQL: LIMIT 0; MSSQL: SELECT TOP 0 (в старой версии LIMIT 0
+                 // уходил и в MSSQL - запрос падал и типы полей не определялись)
+                 if (DBType.equals("MSSql") || DBType.equals("Access")){
+                     builder.insert(7, "TOP 0 ");
+                 }
+                 else {
+                     builder.append(" LIMIT ").append("0");
+                 }
                  String sql=builder.toString();
                  ResultSet rs=st.executeQuery(sql);
                  ResultSetMetaData meta = (ResultSetMetaData) rs.getMetaData();
@@ -783,22 +790,61 @@ if (Limit>0){
         if (DBType.equals("MSSql") || DBType.equals("Access")){
             sql="SELECT  c.name AS sColumnName, c.colid AS nColumnID, c.length AS nColumnLength, c.prec AS nColumnPrecision, c.scale AS nColumnScale,"
             +"c.IsNullable, SIGN(c.status & 128) AS IsIdentity, t.name as sTypeName FROM    syscolumns c INNER JOIN systypes t ON c.xtype = t.xtype and c.usertype = t.usertype "
-            +"WHERE   c.id = OBJECT_ID('"+Table+"')ORDER BY c.colid"; 
+            +"WHERE   c.id = OBJECT_ID('"+Table+"')ORDER BY c.colid";
             Field="sColumnName";
         }
         else if(DBType.equals("mySql")){
             sql="SHOW COLUMNS FROM `"+Table+"`";
-             
-            Field="Field";  
+
+            Field="Field";
         }
         Statement st=base.createStatement();
         ResultSet rs=st.executeQuery(sql);
         while(rs.next()){
             result.add(rs.getString(Field));
-            
+
         }
         st.close();
         base.close();
+        return result;
+    }
+    /**
+     * Возвращает метаданные колонок таблицы: имя, тип JDBC, точность (размер),
+     * число знаков после запятой.
+     * Используется для автоматического добавления недостающих колонок в mySQL
+     * при синхронизации с MSSQL (структура MSSQL не изменяется).
+     * @return ArrayList из HashMap с ключами name, type, precision, scale
+     * @throws SQLException
+     */
+    public ArrayList getColumnsMeta() throws SQLException{
+        ArrayList result= new ArrayList();
+        try (Connection base = Connect.getConnection(DBType, Server); Statement st = base.createStatement()) {
+            StringBuilder builder = new StringBuilder();
+            builder.append("Select *");
+            if (DBType.equals("MSSql") || DBType.equals("Access")){
+                builder.insert(7, "TOP 0 "); // Select TOP 0 * - метаданные без данных
+            }
+            else {
+                builder.append(" LIMIT 0");
+            }
+            builder.append(" from ").append(Utils.Utility.getDBSeparator(DBType)[0]).append(Table).append(Utils.Utility.getDBSeparator(DBType)[1]);
+            String sql_str=builder.toString();
+            ResultSet rs=st.executeQuery(sql_str);
+            ResultSetMetaData meta = rs.getMetaData();
+            int k=meta.getColumnCount();
+            for (int y=0;y<k;y++){
+                HashMap col= new HashMap();
+                col.put("name", meta.getColumnLabel(y+1));
+                col.put("type", meta.getColumnTypeName(y+1));
+                int prec=meta.getPrecision(y+1);
+                if (prec<0){
+                    prec=0;
+                }
+                col.put("precision", prec);
+                col.put("scale", meta.getScale(y+1));
+                result.add(col);
+            }
+        }
         return result;
     }
     public HashMap GetColumnNames(Connection base,HashMap usl){

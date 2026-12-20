@@ -33,20 +33,24 @@ public class SyncLotsRun implements Runnable {
     
     @Override
     public void run() {
-        
+
        SyncLots lot=new SyncLots(Table);
-      if(lot.GetStatus().equals("Run")){  
-       log.add("Begin "+Table+"  "+ServerDate.get());
+      if(lot.GetStatus().equals("Run")){
+       log_text("Begin "+Table+"  "+ServerDate.get());
         if (!lot.GetWork()){
            try {
                lot.setWork(true);
                HashMap CurrentTable=lot.getTablesSyncOptions(Table);
-                  log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString()); 
-               
-               log.add("End "+Table+"   "+ServerDate.get());
+                  log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString());
+
+               log_text("End "+Table+"   "+ServerDate.get());
                Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(),"Синхронизация таблицы "+Table, StringUtils.join(log, "\n"));
            } catch (SQLException ex) {
-               Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex);
+               releaseAfterError(lot, ex);
+           } catch (Exception ex) {
+               // ДОБАВЛЕНО: любая ошибка раньше оставляла Work=true - таблица
+               // больше не синхронизировалась. Теперь флаг гарантированно снимается.
+               releaseAfterError(lot, ex);
            }
         }
       }
@@ -60,5 +64,32 @@ public class SyncLotsRun implements Runnable {
             }
       }
     }
-    
+
+   private void log_text(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       Admin.DB.Sync.SyncLogHub.log(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
+   }
+
+   /**
+    * Общий обработчик сбоя: лог ошибки и снятие флага занятости (Work=false).
+    * @param lot - объект синхронизации
+    * @param ex - исключение
+    */
+   private void releaseAfterError(SyncLots lot, Exception ex){
+       log_text("ОШИБКА синхронизации "+Table+": "+ex.toString());
+       Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex);
+       try {
+           lot.setWork(false);
+           log_text("Флаг занятости таблицы "+Table+" снят - синхронизация будет повторена по таймеру");
+       } catch (Exception ex2) {
+           Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex2);
+       }
+       try {
+           Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Ошибка синхронизации таблицы "+Table, StringUtils.join(log, "\n"));
+       } catch (Exception ex2) {
+           Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex2);
+       }
+   }
+
 }

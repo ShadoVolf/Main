@@ -85,12 +85,13 @@ public class DB_Sync implements Runnable{
         return SlaveServersOptions;
     }
     /**
-     * 
-     * @param mes Записывает сообщение в Лог
+     *
+     * @param mes Записывает сообщение в Лог (консоль/буфер класса + живой веб-лог)
      */
     public void log_text(String mes){
-        //System.out.println(mes);
         log.add(mes);
+        System.out.println(mes);
+        SyncLogHub.log(SyncLogHub.MYSQL, mes);
     }
  
     
@@ -174,6 +175,21 @@ public class DB_Sync implements Runnable{
                 } 
             }
          ServersData.put("Slave", SlaveServerTest);
+         //***********************************************************************************
+         // ДОБАВЛЕНО: проверка наличия основного и контрольного серверов.
+         // Раньше при пустом ServerList (нет Master/Control) код падал с NPE
+         // глубоко в синхронизации; теперь синхронизация корректно не запускается.
+         //***********************************************************************************
+         if (MainServer.isEmpty()){
+             log_text("ОШИБКА: основной сервер (Role=Master) не найден в ServerList - синхронизация не запущена");
+             Loging.DB_LOG(MainServer, ControlServer,"Проверка статуса синхронизации", SplitString.ArrayToString(getLog(), "\n"));
+             return;
+         }
+         if (ControlServer.isEmpty()){
+             log_text("ОШИБКА: контрольный сервер (Role=Control) не найден в ServerList - синхронизация не запущена");
+             Loging.DB_LOG(MainServer, ControlServer,"Проверка статуса синхронизации", SplitString.ArrayToString(getLog(), "\n"));
+             return;
+         }
 //********************************************************************************************
 // Проверка наличия необходимых таблиц на контрольном сервере и при необходимости их создание
 //******************************************************************************************** 

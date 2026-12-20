@@ -36,13 +36,14 @@ public class LotsRKSyncRun implements Runnable {
    public void log_text(String mes){
        log.add(mes);
        System.out.println(mes);
+       Admin.DB.Sync.SyncLogHub.log(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
    }
     @Override
     public void run() {
         SyncLots lot=new SyncLots(Table,"mySql","MSSql",false);
         if(lot.GetStatus().equals("Run")){
        log_text("Начата синхронизация таблицы "+Table+"  "+ServerDate.getDB_STR());
-       long start=System.currentTimeMillis(); 
+       long start=System.currentTimeMillis();
         if (!lot.GetWork()){
             try {
                 lot.setWork(true);
@@ -57,7 +58,7 @@ public class LotsRKSyncRun implements Runnable {
                         log_text("Удаление строк из таблицы mySQL строк "+sql_delete.size());
                         lot.DeleteSql(sql_delete);
                         ArrayList rq_delete =(ArrayList)Data.get("Delete_RQ");
-                        log_text("Удаление строк из таблицы RQ строк "+sql_delete.size());
+                        log_text("Удаление строк из таблицы RQ строк "+rq_delete.size());
                         lot.DeleteRQ(rq_delete);
                         log_text("Добавление строк в таблицу mySQL строк "+d.size());
                         lot.writeSql(d);
@@ -79,7 +80,11 @@ public class LotsRKSyncRun implements Runnable {
                         st.UpdatePR(usl, currentTable,"control");
                         Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Синхронизация таблицы "+Table, StringUtils.join(log, "\n"));
             } catch (SQLException ex) {
-                Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
+                releaseAfterError(lot, ex);
+            } catch (Exception ex) {
+                // ДОБАВЛЕНО: любая ошибка (в т.ч. NPE) раньше оставляла Work=true -
+                // последующие запуски пропускались навсегда. Теперь флаг снимается.
+                releaseAfterError(lot, ex);
             }
         }
     }
@@ -91,8 +96,31 @@ public class LotsRKSyncRun implements Runnable {
             } catch (InterruptedException ex) {
                 Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
             }
-            
+
         }
     }
-    
+
+    /**
+     * Общий обработчик сбоя синхронизации: лог ошибки и гарантированное
+     * снятие флага занятости (Work=false) - в старой версии после сбоя
+     * флаг оставался включенным и таблица больше не синхронизировалась.
+     * @param lot - объект синхронизации
+     * @param ex - исключение
+     */
+    private void releaseAfterError(SyncLots lot, Exception ex){
+        log_text("ОШИБКА синхронизации "+Table+": "+ex.toString());
+        Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
+        try {
+            lot.setWork(false);
+            log_text("Флаг занятости таблицы "+Table+" снят - синхронизация будет повторена по таймеру");
+        } catch (Exception ex2) {
+            Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex2);
+        }
+        try {
+            Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Ошибка синхронизации таблицы "+Table, StringUtils.join(log, "\n"));
+        } catch (Exception ex2) {
+            Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex2);
+        }
+    }
+
 }

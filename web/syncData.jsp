@@ -4,8 +4,11 @@
 
   GET:
     mode=log               - последние записи журналов db_sync_log (mySQL) и
-                             db_mssql_sync_log (MSSQL); клиент отбирает новые
-                             по ID (живой лог, опрос каждые 2 с);
+                             db_mssql_sync_log (MSSQL) + live-записи хода
+                             выполнения из SyncLogHub (кольцевой буфер в
+                             памяти JVM - записи появляются в момент
+                             выполнения синхронизации, а не после её
+                             завершения); клиент отбирает новые по ID;
     mode=status            - состояние серверов и таблиц синхронизации
                              (slave_servers_list, synctablesrq);
     mode=servers           - тест серверов MySQL (время чтения/записи).
@@ -21,10 +24,22 @@
                              проверяется текущий статус (Status=Run -> пропуск):
                              исключается повторное создание пула потоков, как в
                              старых сервлетах SyncLotsData/SyncMSSQL;
-    action=stop_mssql      - остановка (table=all или имя таблицы).
+    action=stop_mssql      - остановка (table=all или имя таблицы);
+    action=test_mssql      - проверки состояния MSSQL (MSSQLStateCheck) в
+                             фоне: соединение, таблицы, первичные ключи,
+                             счетчики строк, недостающие колонки mySQL.
+                             Результаты - в живой лог;
+    action=check_columns   - проверка и ДОБАВЛЕНИЕ недостающих колонок в
+                             таблицу mySQL по структуре MSSQL (только mySQL,
+                             структура MSSQL не изменяется) - в фоне;
+    action=check_dups      - СКАН дубликатов таблицы (mySQL и MSSQL) без
+                             удаления: считает строки-дубликаты и мусорные
+                             строки той же логикой (LotDedup), что и
+                             синхронизация. Удаление выполняет сама
+                             синхронизация LotsRK. Параметр table (LotRK и др.).
 
   Каждое действие пишет запись в соответствующий журнал (Loging.DB_LOG /
-  Loging.MS_DB_LOG) с именем пользователя - она сразу видна в живом логе.
+  Loging.MS_DB_LOG) и в живой лог (SyncLogHub) с именем пользователя.
   ============================================================================
 --%>
 <%@page contentType="application/json;charset=UTF-8" pageEncoding="UTF-8"%>
@@ -33,7 +48,10 @@
 <%@page import="Admin.DB.Read.GetElementsArray"%>
 <%@page import="Admin.DB.Write.SaveIntoBase"%>
 <%@page import="Admin.DB.Sync.DB_Sync"%>
+<%@page import="Admin.DB.Sync.SyncLogHub"%>
 <%@page import="Admin.DB.Sync.MSSQL.SyncLotTimer"%>
+<%@page import="Admin.DB.Sync.MSSQL.SyncLots"%>
+<%@page import="Admin.DB.Sync.MSSQL.MSSQLStateCheck"%>
 <%@page import="servlets.service.Loging"%>
 <%@page import="java.util.HashMap"%>
 <%@page import="java.util.ArrayList"%>
@@ -99,6 +117,28 @@
         }
         j.append("]");
     }
+
+    /* live-записи одного канала SyncLogHub (ход выполнения синхронизации) */
+    private static String appendLiveLog(String channel, long afterID, int limit) {
+        StringBuilder j = new StringBuilder(2048);
+        j.append("[");
+        try {
+            ArrayList recs = SyncLogHub.getLog(channel, afterID, limit);
+            for (int i = 0; i < recs.size(); i++) {
+                HashMap r = (HashMap) recs.get(i);
+                if (i > 0) j.append(",");
+                j.append("{\"id\":").append(((Long) r.get("id")).longValue())
+                  .append(",\"time\":\"").append(jesc(nv(r.get("time"))))
+                  .append("\",\"log\":\"").append(jesc(nv(r.get("log"))))
+                  .append("\",\"detail\":\"\"}");
+            }
+        } catch (Exception e) {
+            j.append("{\"id\":0,\"time\":\"\",\"log\":\"Ошибка чтения живого лога: ")
+             .append(jesc(e.toString())).append("\",\"detail\":\"\"}");
+        }
+        j.append("]");
+        return j.toString();
+    }
 %>
 <%
     response.setHeader("Cache-Control", "no-store");
@@ -118,7 +158,7 @@
     /* ================================ GET ================================ */
     if (request.getMethod().equals("GET") && mode.length() > 0) {
 
-        /* ---- живой лог: последние записи обоих журналов ---- */
+        /* ---- живой лог: последние записи обоих журналов + live-записи ---- */
         if (mode.equals("log")) {
             HashMap ctrlH = (HashMap) new Servers().getMYSQLServers().get("Control");
             if (ctrlH == null) {
@@ -131,7 +171,23 @@
             appendLog(j, "db_sync_log", control, 100);
             j.append(",\"mssql\":");
             appendLog(j, "db_mssql_sync_log", control, 100);
-            j.append("}");
+            // live-записи хода выполнения из памяти JVM (SyncLogHub):
+            // появляются в момент выполнения синхронизации, id монотонные
+            long liveMy = 0;
+            long liveMs = 0;
+            try {
+                liveMy = Long.parseLong(nv(request.getParameter("live_my")));
+            } catch (Exception e) {
+                liveMy = 0;
+            }
+            try {
+                liveMs = Long.parseLong(nv(request.getParameter("live_ms")));
+            } catch (Exception e) {
+                liveMs = 0;
+            }
+            j.append(",\"live\":{\"mysql\":").append(appendLiveLog(SyncLogHub.MYSQL, liveMy, 200));
+            j.append(",\"mssql\":").append(appendLiveLog(SyncLogHub.MSSQL, liveMs, 200));
+            j.append("}}");
             out.print(j.toString());
             return;
         }
@@ -368,6 +424,120 @@
                   .append(errors > 0 ? ", ошибок: " + errors : "").append("\"}");
             }
             out.print(j.toString());
+            return;
+        }
+
+        /* ---- проверки состояния MSSQL (в фоне, результаты в живом логе) ---- */
+        if (action.equals("test_mssql")) {
+            final String whoF = who;
+            Thread th = new Thread(new Runnable() {
+                public void run() {
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Запущены проверки состояния MSSQL (пользователь: " + whoF + ")");
+                    HashMap names = SyncLots.getTableNamesMap();
+                    java.util.Iterator it = names.keySet().iterator();
+                    while (it.hasNext()) {
+                        String table = (String) it.next();
+                        try {
+                            MSSQLStateCheck check = new MSSQLStateCheck(table);
+                            ArrayList results = check.runAllChecks();
+                            for (int i = 0; i < results.size(); i++) {
+                                HashMap r = (HashMap) results.get(i);
+                                SyncLogHub.log(SyncLogHub.MSSQL, "[Проверка MSSQL] " + r.get("name") + ": " + r.get("status") + " - " + r.get("detail"));
+                            }
+                        } catch (Exception e) {
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Проверка MSSQL] ОШИБКА проверки " + table + ": " + e.toString());
+                        }
+                    }
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Проверки состояния MSSQL завершены");
+                }
+            });
+            th.setDaemon(true);
+            th.start();
+            Loging.MS_DB_LOG(mainS, control, "Запуск проверок состояния MSSQL из web-интерфейса (" + who + ")",
+                    "Команда выдана со страницы «Синхронизация БД». Результаты выводятся в живой лог.");
+            out.print("{\"ok\":true,\"message\":\"Проверки состояния MSSQL запущены в фоне - результаты появятся в живом логе\"}");
+            return;
+        }
+
+        /* ---- добавление недостающих колонок в mySQL (в фоне) ---- */
+        if (action.equals("check_columns")) {
+            String tableParam = nv(request.getParameter("table"));
+            if (tableParam.length() == 0) tableParam = "all";
+            ArrayList targets = new ArrayList();
+            HashMap names = SyncLots.getTableNamesMap();
+            java.util.Iterator itNames = names.keySet().iterator();
+            while (itNames.hasNext()) {
+                String nm = (String) itNames.next();
+                if (tableParam.equals("all") || tableParam.equals(nm)) {
+                    targets.add(nm);
+                }
+            }
+            if (targets.isEmpty()) {
+                out.print("{\"ok\":false,\"message\":\"Таблица не найдена в списке синхронизации: " + jesc(tableParam) + "\"}");
+                return;
+            }
+            final ArrayList fTargets = targets;
+            final String whoF = who;
+            Thread th = new Thread(new Runnable() {
+                public void run() {
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Запущена проверка недостающих колонок mySQL (пользователь: " + whoF + ")");
+                    java.util.Iterator itT = fTargets.iterator();
+                    while (itT.hasNext()) {
+                        String table = (String) itT.next();
+                        try {
+                            SyncLots s = new SyncLots(table, "mySql", "MSSql", true);
+                            ArrayList added = s.checkAndAddMissingColumns();
+                            if (added.isEmpty()) {
+                                SyncLogHub.log(SyncLogHub.MSSQL, "[Колонки] " + table + ": все колонки MSSQL присутствуют в mySQL - изменений нет");
+                            } else {
+                                SyncLogHub.log(SyncLogHub.MSSQL, "[Колонки] " + table + ": добавлено колонок - " + added.size());
+                            }
+                        } catch (Exception e) {
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Колонки] ОШИБКА " + table + ": " + e.toString());
+                        }
+                    }
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Проверка колонок завершена (структура MSSQL не изменялась)");
+                }
+            });
+            th.setDaemon(true);
+            th.start();
+            Loging.MS_DB_LOG(mainS, control, "Запуск проверки/добавления колонок mySQL из web-интерфейса (" + who + ")",
+                    "Команда выдана со страницы «Синхронизация БД». Недостающие колонки добавляются в mySQL по структуре MSSQL (ALTER TABLE ADD COLUMN). Структура MSSQL не изменяется.");
+            out.print("{\"ok\":true,\"message\":\"Проверка колонок запущена в фоне - недостающие колонки будут добавлены в mySQL (MSSQL не изменяется). Результаты - в живом логе\"}");
+            return;
+        }
+
+        /* ---- скан дубликатов без удаления (в фоне) ---- */
+        if (action.equals("check_dups")) {
+            String tableParam = nv(request.getParameter("table"));
+            if (tableParam.length() == 0) tableParam = "LotRK";
+            final String fTable = tableParam;
+            final String whoF = who;
+            Thread th = new Thread(new Runnable() {
+                public void run() {
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Запущен скан дубликатов таблицы " + fTable + " (пользователь: " + whoF + ", без удаления)");
+                    try {
+                        MSSQLStateCheck check = new MSSQLStateCheck(fTable);
+                        HashMap dup = check.scanDuplicates();
+                        if (dup.containsKey("error")) {
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + dup.get("error"));
+                        } else {
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] " + fTable + ": mySQL всего " + dup.get("mysql_total")
+                                    + ", под удаление " + dup.get("mysql_delete") + " (мусорных " + dup.get("mysql_junk")
+                                    + "); MSSQL всего " + dup.get("mssql_total") + ", под удаление " + dup.get("mssql_delete")
+                                    + " (мусорных " + dup.get("mssql_junk") + ")");
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] Удаление выполняет сама синхронизация (LotsRK) - запустите её для очистки дубликатов");
+                        }
+                    } catch (Exception e) {
+                        SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + e.toString());
+                    }
+                }
+            });
+            th.setDaemon(true);
+            th.start();
+            Loging.MS_DB_LOG(mainS, control, "Запуск скана дубликатов " + tableParam + " из web-интерфейса (" + who + ")",
+                    "Скан выполняется без удаления. Данные удаляются только при запуске синхронизации LotsRK.");
+            out.print("{\"ok\":true,\"message\":\"Скан дубликатов " + jesc(tableParam) + " запущен в фоне - результаты в живом логе (без удаления)\"}");
             return;
         }
 
