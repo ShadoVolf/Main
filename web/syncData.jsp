@@ -26,8 +26,11 @@
                              старых сервлетах SyncLotsData/SyncMSSQL;
     action=stop_mssql      - остановка (table=all или имя таблицы);
     action=test_mssql      - проверки состояния MSSQL (MSSQLStateCheck) в
-                             фоне: соединение, таблицы, первичные ключи,
-                             счетчики строк, недостающие колонки mySQL.
+                             фоне: соединение, таблицы, счетчики строк,
+                             недостающие колонки mySQL, соответствие данных
+                             колонки «Извещение» (MSSQL -> mySQL). Проверки
+                             структуры (ключи, индексы) НЕ выполняются -
+                             структура MSSQL не подлежит изменению.
                              Результаты - в живой лог;
     action=check_columns   - проверка и ДОБАВЛЕНИЕ недостающих колонок в
                              таблицу mySQL по структуре MSSQL (только mySQL,
@@ -52,11 +55,19 @@
                              по mySQL (проверка/репликация/текущая таблица) +
                              краткие сводки диагностик для строки статуса.
 
-  POST action=clear_log       - очистка живого лога (SyncLogHub, память JVM);
-                                журналы в БД не затрагиваются.
+  POST action=clear_log       - очистка журнала: буферы SyncLogHub (память
+                                JVM) + метка очистки постоянных журналов БД
+                                (записи db_sync_log/db_mssql_sync_log с
+                                ID <= метки скрываются из панели; сами
+                                таблицы журналов в БД не изменяются).
   POST action=save_table_settings - сохранение настроек таблицы синхронизации
                                 MSSQL (synctablesrq): параметр table, timer
                                 (минуты).
+  POST action=save_mysql_table - включение/выключение синхронизации таблицы
+                                mySQL (bd_sync_tables.Sync): table, sync (0/1).
+  POST action=force_mysql_sync - принудительная синхронизация таблицы mySQL
+                                при следующем проходе репликации
+                                (bd_sync_tables.Force=1): параметр table.
   POST action=save_mysql_settings - сохранение настроек резервного сервера
                                 mySQL (slave_servers_list): ip, timer (часы),
                                 start (время запуска HH:mm).
@@ -68,6 +79,7 @@
 <%@page contentType="application/json;charset=UTF-8" pageEncoding="UTF-8"%>
 <%@page import="Login.User"%>
 <%@page import="Admin.Servers.Servers"%>
+<%@page import="Admin.DB.BDService"%>
 <%@page import="Admin.DB.Read.GetElementsArray"%>
 <%@page import="Admin.DB.Write.SaveIntoBase"%>
 <%@page import="Admin.DB.Sync.DB_Sync"%>
@@ -117,8 +129,37 @@
         return s.substring(0, max) + " … (усечено, всего " + s.length() + " симв.)";
     }
 
-    /* последние записи одного журнала синхронизации (без обёртки ключа) */
-    private static void appendLog(StringBuilder j, String table, HashMap control, int limit) {
+    /* краткое описание статуса таблицы на сервере: "IP 100%" или "" */
+    private static String serverBrief(String ip, String status) {
+        if (ip == null || ip.length() == 0) return "";
+        String s = status == null || status.length() == 0 ? "?" : status;
+        return ip + " " + s + "%";
+    }
+
+    /* MAX(ID) постоянного журнала БД (0 - журнал пуст/недоступен).
+       Используется как метка очистки для кнопки «Очистить журнал». */
+    private static long maxLogID(String table, HashMap control) {
+        try {
+            GetElementsArray t = new GetElementsArray("mySql", table, control);
+            HashMap usl = new HashMap();
+            usl.put("Sort", "ID");
+            usl.put("SortWay", "DESC");
+            ArrayList rows = t.GetArray(usl, null, 0, 1);
+            if (!rows.isEmpty()) {
+                HashMap r = (HashMap) rows.get(0);
+                return Long.parseLong(nv(r.get("ID")));
+            }
+        } catch (Exception e) {
+            /* журнал недоступен - метка не ставится */
+        }
+        return 0;
+    }
+
+    /* последние записи одного журнала синхронизации (без обёртки ключа).
+       afterId - метка очистки: записи с ID <= afterId не отдаются
+       (панель журнала пустеет после «Очистить»; сами таблицы БД не
+       изменяются, новые записи с ID > метки продолжают поступать). */
+    private static void appendLog(StringBuilder j, String table, HashMap control, int limit, long afterId) {
         j.append("[");
         try {
             GetElementsArray t = new GetElementsArray("mySql", table, control);
@@ -126,9 +167,20 @@
             usl.put("Sort", "ID");
             usl.put("SortWay", "DESC");
             ArrayList log = t.GetArray(usl, null, 0, limit);
+            boolean first = true;
             for (int i = 0; i < log.size(); i++) {
                 HashMap r = (HashMap) log.get(i);
-                if (i > 0) j.append(",");
+                long id;
+                try {
+                    id = Long.parseLong(nv(r.get("ID")));
+                } catch (NumberFormatException ex) {
+                    id = 0;
+                }
+                if (id <= afterId) {
+                    continue; /* записи до метки очистки скрыты */
+                }
+                if (!first) j.append(",");
+                first = false;
                 j.append("{\"id\":").append(nv(r.get("ID")).length() > 0 ? nv(r.get("ID")) : "0")
                   .append(",\"time\":\"").append(jesc(nv(r.get("time"))))
                   .append("\",\"log\":\"").append(jesc(nv(r.get("log"))))
@@ -408,9 +460,9 @@
             HashMap control = (HashMap) ctrlH.get("Server");
             StringBuilder j = new StringBuilder(16384);
             j.append("{\"mysql\":");
-            appendLog(j, "db_sync_log", control, 100);
+            appendLog(j, "db_sync_log", control, 100, SyncLogHub.getDbMark(SyncLogHub.MYSQL));
             j.append(",\"mssql\":");
-            appendLog(j, "db_mssql_sync_log", control, 100);
+            appendLog(j, "db_mssql_sync_log", control, 100, SyncLogHub.getDbMark(SyncLogHub.MSSQL));
             // live-записи хода выполнения из памяти JVM (SyncLogHub):
             // появляются в момент выполнения синхронизации, id монотонные
             long liveMy = 0;
@@ -483,6 +535,32 @@
             } catch (Exception e) {
                 j.append("{\"name\":\"Ошибка чтения synctablesrq: ").append(jesc(e.toString()))
                   .append("\",\"timer\":\"\",\"status\":\"\",\"work\":\"\",\"syncStatus\":\"\",\"syncType\":\"\"}");
+            }
+            j.append("]");
+
+            /* таблицы репликации mySQL (bd_sync_tables) - управление Sync/Force */
+            j.append(",\"mytables\":[");
+            try {
+                GetElementsArray t3 = new GetElementsArray("mySql", "bd_sync_tables", control);
+                HashMap uslMy = new HashMap();
+                uslMy.put("Sort", "ID");
+                ArrayList myRows = t3.GetArray(uslMy, null, 0, 0);
+                for (int i = 0; i < myRows.size(); i++) {
+                    HashMap r = (HashMap) myRows.get(i);
+                    if (i > 0) j.append(",");
+                    j.append("{\"name\":\"").append(jesc(nv(r.get("Table_Name"))))
+                      .append("\",\"sync\":\"").append(jesc(nv(r.get("Sync"))))
+                      .append("\",\"work\":\"").append(jesc(nv(r.get("Work"))))
+                      .append("\",\"syncType\":\"").append(jesc(nv(r.get("SyncType"))))
+                      .append("\",\"rowCount\":\"").append(jesc(nv(r.get("Row_Count"))))
+                      .append("\",\"force\":\"").append(jesc(nv(r.get("Force"))))
+                      .append("\",\"s1\":\"").append(jesc(serverBrief(nv(r.get("Server1_Name")), nv(r.get("Server1_Sync_Status")))))
+                      .append("\",\"s2\":\"").append(jesc(serverBrief(nv(r.get("Server2_Name")), nv(r.get("Server2_Sync_Status")))))
+                      .append("\",\"s3\":\"").append(jesc(serverBrief(nv(r.get("Server3_Name")), nv(r.get("Server3_Sync_Status")))))
+                      .append("\"}");
+                }
+            } catch (Exception e) {
+                j.append("{\"name\":\"Ошибка чтения bd_sync_tables: ").append(jesc(e.toString())).append("\"}");
             }
             j.append("]");
 
@@ -585,16 +663,24 @@
         HashMap control = (HashMap) ctrlH.get("Server");
         StringBuilder j = new StringBuilder(2048);
 
-        /* ---- очистка живого лога (память JVM; журналы БД не трогаем) ---- */
+        /* ---- очистка журнала: буфер живого лога + скрытие записей журналов БД до метки ---- */
         if (action.equals("clear_log")) {
             /* clear(String) есть и в старой версии класса - очистка работает
                при любом деплое; clearAll не используется напрямую */
             SyncLogHub.clear(SyncLogHub.MYSQL);
             SyncLogHub.clear(SyncLogHub.MSSQL);
             progressClearNotices();
-            Loging.DB_LOG(mainS, control, "Очистка живого лога (" + who + ")",
-                    "Буферы живого лога (SyncLogHub) очищены пользователем со страницы «Синхронизация БД». Постоянные журналы db_sync_log / db_mssql_sync_log не изменялись.");
-            out.print("{\"ok\":true,\"message\":\"Живой лог очищен (постоянные журналы в БД сохранены)\"}");
+            /* РАНЬШЕ панель не пустела: «Очистить» чистила только буфер памяти,
+               а следующий опрос снова возвращал последние 100 записей постоянных
+               журналов БД. Теперь запоминаем метку очистки - MAX(ID) каждого
+               журнала: записи с ID <= метки больше не отдаются в mode=log.
+               Сами таблицы db_sync_log / db_mssql_sync_log в БД не изменяются -
+               новые записи (ID > метки) продолжают появляться в панели. */
+            SyncLogHub.setDbMark(SyncLogHub.MYSQL, maxLogID("db_sync_log", control));
+            SyncLogHub.setDbMark(SyncLogHub.MSSQL, maxLogID("db_mssql_sync_log", control));
+            Loging.DB_LOG(mainS, control, "Очистка журнала синхронизации (" + who + ")",
+                    "Буферы живого лога (SyncLogHub) очищены и установлена метка очистки постоянных журналов (записи до метки скрыты из панели). Таблицы db_sync_log / db_mssql_sync_log не изменялись.");
+            out.print("{\"ok\":true,\"message\":\"Журнал очищен: панель пуста, новые записи продолжат появляться (таблицы журналов в БД не изменялись)\"}");
             return;
         }
 
@@ -638,6 +724,66 @@
                 out.print("{\"ok\":true,\"message\":\"Настройки таблицы " + jesc(tableParam) + " сохранены: таймер " + timer + " мин\"}");
             } catch (Exception e) {
                 out.print("{\"ok\":false,\"message\":\"Ошибка записи настроек в synctablesrq: " + jesc(e.toString()) + "\"}");
+            }
+            return;
+        }
+
+        /* ---- включение/выключение синхронизации таблицы mySQL (bd_sync_tables.Sync) ---- */
+        if (action.equals("save_mysql_table")) {
+            String tableParam = nv(request.getParameter("table"));
+            String syncParam = nv(request.getParameter("sync"));
+            if (tableParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Не указана таблица\"}");
+                return;
+            }
+            if (!syncParam.equals("0") && !syncParam.equals("1")) {
+                out.print("{\"ok\":false,\"message\":\"Значение sync должно быть 0 (выключена) или 1 (включена)\"}");
+                return;
+            }
+            try {
+                /* таблица должна существовать в bd_sync_tables */
+                GetElementsArray tg = new GetElementsArray("mySql", "bd_sync_tables", control);
+                HashMap uslChk = new HashMap();
+                uslChk.put("Table_Name", tableParam);
+                if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
+                    out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в bd_sync_tables\"}");
+                    return;
+                }
+                new BDService().setTableSync(control, tableParam, syncParam.equals("1"));
+                Loging.DB_LOG(mainS, control, "Изменение настроек таблицы mySQL " + tableParam + " (" + who + ")",
+                        "bd_sync_tables: Sync=" + syncParam + (syncParam.equals("1")
+                                ? " - синхронизация таблицы разрешена" : " - таблица исключена из синхронизации")
+                        + ". Изменение выдано со страницы «Синхронизация БД».");
+                out.print("{\"ok\":true,\"message\":\"Таблица " + jesc(tableParam) + ": синхронизация mySQL "
+                        + (syncParam.equals("1") ? "включена" : "выключена") + " (применяется с ближайшего прохода репликации)\"}");
+            } catch (Exception e) {
+                out.print("{\"ok\":false,\"message\":\"Ошибка записи в bd_sync_tables: " + jesc(e.toString()) + "\"}");
+            }
+            return;
+        }
+
+        /* ---- принудительная синхронизация таблицы mySQL при следующем проходе (bd_sync_tables.Force) ---- */
+        if (action.equals("force_mysql_sync")) {
+            String tableParam = nv(request.getParameter("table"));
+            if (tableParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Не указана таблица\"}");
+                return;
+            }
+            try {
+                GetElementsArray tg = new GetElementsArray("mySql", "bd_sync_tables", control);
+                HashMap uslChk = new HashMap();
+                uslChk.put("Table_Name", tableParam);
+                if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
+                    out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в bd_sync_tables\"}");
+                    return;
+                }
+                new BDService().setTableForce(control, tableParam, true);
+                Loging.DB_LOG(mainS, control, "Принудительная синхронизация таблицы mySQL " + tableParam + " (" + who + ")",
+                        "bd_sync_tables: Force=1 - таблица будет синхронизирована при следующем проходе репликации mySQL (независимо от статуса 100%). Флаг снимается автоматически при запуске синхронизации. Выдано со страницы «Синхронизация БД».");
+                out.print("{\"ok\":true,\"message\":\"Таблица " + jesc(tableParam)
+                        + " будет синхронизирована принудительно при следующем проходе репликации mySQL (флаг снимется при запуске)\"}");
+            } catch (Exception e) {
+                out.print("{\"ok\":false,\"message\":\"Ошибка записи флага Force в bd_sync_tables: " + jesc(e.toString()) + "\"}");
             }
             return;
         }

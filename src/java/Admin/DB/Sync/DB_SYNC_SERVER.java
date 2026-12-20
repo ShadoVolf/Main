@@ -156,7 +156,16 @@ while (it.hasNext()){
         }
         Table ttt = new Table();
         ttt.print_table_Status(CurrentTable, ServerNumber);
-        if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").toString().equals("1")) {          
+        if (SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").toString().equals("1")) {
+            // Флаг Force - разовый: сбрасываем ДО запуска, чтобы таблица не
+            // синхронизировалась на каждом проходе таймера (раньше флаг
+            // оставался равным 1 навсегда). Если строка не успеет
+            // синхронизироваться, обычное условие SyncStatus<100 снова
+            // запустит синхронизацию на следующем проходе.
+            if (CurrentTable.get("Force").toString().equals("1")) {
+                db.setTableForce(ControlServer, TableName, false);
+                log_text("Таблица ["+TableName+"] принудительная синхронизация (Force=1, флаг сброшен)");
+            }
             int count=0;
             //************************************************************************************************
             //Проверяем свободна ли текущая таблица и если нет ждем с интревалом в 20 сек. но не более 5 минут пока освободится

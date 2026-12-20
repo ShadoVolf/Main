@@ -366,6 +366,13 @@
       <tbody id="setTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
     </table>
   </div>
+  <div class="setsec">Репликация mySQL (bd_sync_tables) — включение таблиц и принудительная синхронизация</div>
+  <div class="cmpbody">
+    <table>
+      <thead><tr><th>Таблица</th><th>Тип</th><th>Синхронизация</th><th>Строк</th><th>Серверы (статус, %)</th><th></th></tr></thead>
+      <tbody id="setMyTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+    </table>
+  </div>
   <div class="setsec">Репликация mySQL (slave_servers_list) — периодичность, часы и время запуска</div>
   <div class="cmpbody">
     <table>
@@ -373,7 +380,7 @@
       <tbody id="setSlavesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
     </table>
   </div>
-  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы.</div>
+  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы. «Синхронизировать» ставит флаг Force в bd_sync_tables: таблица будет синхронизирована при следующем проходе репликации mySQL независимо от статуса 100% (флаг снимается при запуске). Флажок «Синхронизация» включает/исключает таблицу из репликации (bd_sync_tables.Sync).</div>
 </div>
 
 <script>
@@ -844,8 +851,9 @@ function closeCompare() {
 }
 
 /* ---------- настройки синхронизации (таблица по каждой таблице) ---------- */
-var setTables = [];  // копия строк synctablesrq для модалки
-var setSlaves = [];  // копия строк slave_servers_list для модалки
+var setTables = [];   // копия строк synctablesrq для модалки
+var setMyTables = []; // копия строк bd_sync_tables для модалки
+var setSlaves = [];   // копия строк slave_servers_list для модалки
 
 function openSettings() {
   if (!lastStatus) { showBanner('Статус ещё не загружен - подождите пару секунд и повторите', 'warn'); return; }
@@ -856,6 +864,7 @@ function openSettings() {
   document.getElementById('setMysqlSum').innerHTML =
     '<span class="chip"><b>' + esc(lastStatus.mysqlSummary || '—') + '</b></span>';
   buildSetTables();
+  buildSetMyTables();
   buildSetSlaves();
 }
 
@@ -892,6 +901,68 @@ function saveTableSetting(i) {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
     body: 'action=save_table_settings&table=' + encodeURIComponent(t.name) + '&timer=' + encodeURIComponent(timer)
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    showBanner(esc(d.message || ''), d.ok ? 'ok' : 'err');
+    if (d.ok) setTimeout(loadStatus, 400);
+  })
+  .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
+}
+
+/* ---------- репликация mySQL: управление таблицами bd_sync_tables ---------- */
+function buildSetMyTables() {
+  setMyTables = lastStatus.mytables || [];
+  var h = '';
+  for (var i = 0; i < setMyTables.length; i++) {
+    var t = setMyTables[i];
+    if (!t.name) continue;
+    var on = String(t.sync) === '1';
+    var work = String(t.work) === '1';
+    var forced = String(t.force) === '1';
+    var srvs = [t.s1, t.s2, t.s3].filter(function (s) { return s && String(s).trim(); }).join(' · ') || '—';
+    h += '<tr>'
+      + '<td class="mono">' + esc(t.name) + (forced ? ' <span class="lvl wrn">force</span>' : '') + '</td>'
+      + '<td>' + esc(t.syncType || '—') + '</td>'
+      + '<td><input type="checkbox" id="setMy' + i + '"' + (on ? ' checked' : '')
+      + ' title="Синхронизация таблицы включена (bd_sync_tables.Sync)">'
+      + (work ? ' ' + stBadge('work', 'выполняется') : '') + '</td>'
+      + '<td class="mono">' + esc(t.rowCount || '—') + '</td>'
+      + '<td class="mono">' + esc(srvs) + '</td>'
+      + '<td><button class="btn sm run" type="button" onclick="saveMyTableSetting(' + i + ')">Сохранить</button> '
+      + '<button class="btn sm" type="button" onclick="forceMyTable(' + i + ')" title="Синхронизировать при следующем проходе репликации (Force=1)">Синхронизировать</button></td>'
+      + '</tr>';
+  }
+  document.getElementById('setMyTablesBody').innerHTML =
+    h || '<tr><td colspan="6" class="empty">Таблицы репликации не найдены (bd_sync_tables пуста)</td></tr>';
+}
+
+function saveMyTableSetting(i) {
+  var t = setMyTables[i];
+  if (!t) return;
+  var sync = document.getElementById('setMy' + i).checked ? '1' : '0';
+  fetch('syncData.jsp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: 'action=save_mysql_table&table=' + encodeURIComponent(t.name) + '&sync=' + sync
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    showBanner(esc(d.message || ''), d.ok ? 'ok' : 'err');
+    if (d.ok) setTimeout(loadStatus, 400);
+  })
+  .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
+}
+
+function forceMyTable(i) {
+  var t = setMyTables[i];
+  if (!t) return;
+  fetch('syncData.jsp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: 'action=force_mysql_sync&table=' + encodeURIComponent(t.name)
   })
   .then(function (r) { return r.json(); })
   .then(function (d) {

@@ -51,6 +51,12 @@ public class SyncLogHub {
     private static final Object LOCK = new Object();
     private static final ArrayList<HashMap> MYSQL_LOG = new ArrayList<HashMap>();
     private static final ArrayList<HashMap> MSSQL_LOG = new ArrayList<HashMap>();
+    /* Метка очистки журнала: MAX(ID) постоянного журнала БД на момент
+       нажатия «Очистить» (канал -> id). Записи журнала БД с id <= метки
+       больше не отдаются в mode=log - панель журнала действительно
+       пустеет после очистки, при этом сами таблицы db_sync_log /
+       db_mssql_sync_log в БД не изменяются (новые записи пишутся). */
+    private static final HashMap<String, Long> DB_MARK = new HashMap<String, Long>();
 
     /**
      * Записывает сообщение в живой лог (каналы mysql/mssql), уровень INFO.
@@ -156,6 +162,33 @@ public class SyncLogHub {
         synchronized (LOCK) {
             MYSQL_LOG.clear();
             MSSQL_LOG.clear();
+        }
+    }
+
+    /**
+     * Запоминает метку очистки постоянного журнала БД для канала: записи
+     * журнала с id <= метки скрываются из выдачи mode=log (кнопка
+     * «Очистить» в sync.jsp). Сами таблицы журналов в БД не изменяются.
+     * @param Channel - канал (SyncLogHub.MYSQL / SyncLogHub.MSSQL)
+     * @param MaxID - MAX(ID) журнала БД на момент очистки (0 - метки нет)
+     */
+    public static void setDbMark(String Channel, long MaxID) {
+        synchronized (LOCK) {
+            if (MaxID > 0) {
+                DB_MARK.put(MSSQL.equals(Channel) ? MSSQL : MYSQL, Long.valueOf(MaxID));
+            } else {
+                DB_MARK.remove(MSSQL.equals(Channel) ? MSSQL : MYSQL);
+            }
+        }
+    }
+
+    /**
+     * Метка очистки постоянного журнала БД для канала (0 - очистка не выполнялась).
+     */
+    public static long getDbMark(String Channel) {
+        synchronized (LOCK) {
+            Long mark = DB_MARK.get(MSSQL.equals(Channel) ? MSSQL : MYSQL);
+            return mark == null ? 0 : mark.longValue();
         }
     }
 }

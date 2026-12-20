@@ -90,6 +90,65 @@ public class MSSQLStateTest {
         assertEquals("канал MSSQL изолирован", 1, ms.size());
     }
 
+    @Test
+    public void testSyncLogHubDbMark() {
+        SyncLogHub.setDbMark(SyncLogHub.MYSQL, 0);
+        assertEquals("без очистки метка равна 0", 0, SyncLogHub.getDbMark(SyncLogHub.MYSQL));
+        SyncLogHub.setDbMark(SyncLogHub.MYSQL, 1234);
+        assertEquals("метка очистки запоминается", 1234, SyncLogHub.getDbMark(SyncLogHub.MYSQL));
+        assertEquals("каналы изолированы", 0, SyncLogHub.getDbMark(SyncLogHub.MSSQL));
+        SyncLogHub.setDbMark(SyncLogHub.MYSQL, 0);
+        assertEquals("метка сбрасывается нулём", 0, SyncLogHub.getDbMark(SyncLogHub.MYSQL));
+    }
+
+    //*********************************************************************************
+    // Тесты проверки данных «Извещение» (analyzeNoticeData) - без БД
+    //*********************************************************************************
+
+    @Test
+    public void testAnalyzeNoticeDataMatches() {
+        ArrayList my = new ArrayList();
+        my.add(row(new String[]{"ID", "10", "Извещение", "ИЗВ-100"}));
+        my.add(row(new String[]{"ID", "11", "Извещение", "0"}));
+        ArrayList rq = new ArrayList();
+        rq.add(row(new String[]{"Код", "10", "КодПартииИзвещенияRQ", "ИЗВ-100"}));
+        rq.add(row(new String[]{"Код", "11", "КодПартииИзвещенияRQ", "0"}));      // пустой - не проверяется
+        rq.add(row(new String[]{"Код", "12", "КодПартииИзвещенияRQ", ""}));       // пустой - не проверяется
+        HashMap res = MSSQLStateCheck.analyzeNoticeData(my, rq);
+        assertEquals("проверена 1 строка с заполненным извещением", 1L, res.get("checked"));
+        assertEquals("значения совпадают - отличий нет", 0L, res.get("mismatch"));
+        assertEquals("нет отсутствующих строк", 0L, res.get("missing"));
+    }
+
+    @Test
+    public void testAnalyzeNoticeDataMismatches() {
+        ArrayList my = new ArrayList();
+        my.add(row(new String[]{"ID", "10", "Извещение", ""}));                   // в mySQL пусто, в MSSQL заполнено
+        my.add(row(new String[]{"ID", "11", "Извещение", "ДРУГОЙ"}));             // разные значения
+        ArrayList rq = new ArrayList();
+        rq.add(row(new String[]{"Код", "10", "КодПартииИзвещенияRQ", "ИЗВ-100"}));
+        rq.add(row(new String[]{"Код", "11", "КодПартииИзвещенияRQ", "ИЗВ-111"}));
+        rq.add(row(new String[]{"Код", "99", "КодПартииИзвещенияRQ", "ИЗВ-999"})); // строки нет в mySQL
+        HashMap res = MSSQLStateCheck.analyzeNoticeData(my, rq);
+        assertEquals("проверено 3 строки", 3L, res.get("checked"));
+        assertEquals("два отличия значений", 2L, res.get("mismatch"));
+        assertEquals("одна строка отсутствует в mySQL", 1L, res.get("missing"));
+        ArrayList examples = (ArrayList) res.get("examples");
+        assertTrue("примеры отличий сформированы", examples.size() >= 1);
+        assertTrue("пример содержит код строки", examples.get(0).toString().contains("Код 10"));
+        assertTrue("пример содержит значение MSSQL", examples.get(0).toString().contains("ИЗВ-100"));
+        assertTrue("не больше 5 примеров", examples.size() <= 5);
+    }
+
+    /** HashMap из пар "ключ,значение" - помощник для тестов данных. */
+    private static HashMap row(String[] pairs) {
+        HashMap r = new HashMap();
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            r.put(pairs[i], pairs[i + 1]);
+        }
+        return r;
+    }
+
     //*********************************************************************************
     // Тесты карты таблиц - без БД
     //*********************************************************************************
@@ -118,7 +177,7 @@ public class MSSQLStateTest {
     }
 
     @Test
-    public void testMSSQLTablesAndKeys() {
+    public void testMSSQLTablesNoStructureChecks() {
         Assume.assumeTrue("MSSQL недоступна в среде выполнения - тест пропущен", MSSQLStateCheck.isMSSQLReachable());
         MSSQLStateCheck check = new MSSQLStateCheck("LotRK");
         ArrayList tables = check.checkMSSQLTables();
@@ -129,12 +188,13 @@ public class MSSQLStateTest {
                     "OK".equals(r.get("status")) || "ERROR".equals(r.get("status")));
             assertNotNull("у результата есть detail", r.get("detail"));
         }
-        ArrayList keys = check.checkMSSQLPrimaryKeys();
-        assertFalse("проверка ключей вернула результаты", keys.isEmpty());
-        for (Object resObj : keys) {
+        // проверки структуры (ключи, индексы) удалены из набора: структура
+        // MSSQL не подлежит изменению и не является проблемой синхронизации
+        ArrayList results = check.runAllChecks();
+        for (Object resObj : results) {
             HashMap r = (HashMap) resObj;
-            assertTrue("ключ найден или таблица недоступна: " + r.get("name"),
-                    "OK".equals(r.get("status")) || "ERROR".equals(r.get("status")));
+            assertFalse("в проверках нет структурных проверок ключей: " + r.get("name"),
+                    r.get("name").toString().contains("Ключ"));
         }
     }
 

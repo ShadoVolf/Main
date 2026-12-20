@@ -834,6 +834,48 @@ public class BDService extends Connect{
         }
     }
     /**
+     * Разрешает или запрещает синхронизацию таблицы (bd_sync_tables.Sync).
+     * Используется веб-интерфейсом sync.jsp (раздел «Репликация mySQL»):
+     * Sync=1 - таблица синхронизируется по таймеру, Sync=0 - пропускается
+     * (BDService проверяет Sync.equals("1") перед запуском каждой таблицы).
+     * @param ControlServer - Контрольный сервер
+     * @param TableName - Название таблицы
+     * @param Sync - true - синхронизация разрешена, false - запрещена
+     */
+    public void setTableSync(HashMap ControlServer, String TableName, boolean Sync){
+        SaveIntoBase st= new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
+        HashMap usl = new HashMap();
+        usl.put("Table_Name", TableName);
+        HashMap data = new HashMap();
+        data.put("Sync", Sync ? "1" : "0");
+        try {
+            st.update(usl, data);
+        } catch (SQLException ex) {
+            Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
+        }
+    }
+    /**
+     * Устанавливает флаг принудительной синхронизации таблицы (bd_sync_tables.Force).
+     * Force=1 - таблица синхронизируется при СЛЕДУЮЩЕМ проходе репликации
+     * (DB_SYNC_SERVER проверяет Force), флаг разовый - сбрасывается перед
+     * запуском синхронизации, чтобы таблица не гонялась на каждом проходе.
+     * @param ControlServer - Контрольный сервер
+     * @param TableName - Название таблицы
+     * @param Force - true - синхронизировать принудительно при следующем проходе
+     */
+    public void setTableForce(HashMap ControlServer, String TableName, boolean Force){
+        SaveIntoBase st= new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
+        HashMap usl = new HashMap();
+        usl.put("Table_Name", TableName);
+        HashMap data = new HashMap();
+        data.put("Force", Force ? "1" : "0");
+        try {
+            st.update(usl, data);
+        } catch (SQLException ex) {
+            Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
+        }
+    }
+    /**
      * 
      * @param ControlServer - Контрольный сервер
      * @param SlaveServer - Вторичный сервер

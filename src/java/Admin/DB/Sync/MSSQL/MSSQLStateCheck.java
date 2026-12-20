@@ -57,7 +57,11 @@ public class MSSQLStateCheck {
     }
 
     /**
-     * Запускает все проверки состояния.
+     * Запускает все проверки состояния. Проверки структуры MSSQL (первичные
+     * ключи, индексы) НЕ выполняются: структура MSSQL не подлежит изменению
+     * и не является проблемой синхронизации. Проверяются: доступность
+     * серверов, наличие таблиц, наличие необходимых колонок и соответствие
+     * данных (счетчики строк, колонка «Извещение»).
      * @return ArrayList из HashMap (name, status, detail)
      */
     public ArrayList<HashMap> runAllChecks() {
@@ -65,9 +69,9 @@ public class MSSQLStateCheck {
         results.addAll(checkMSSQLConnection());
         results.addAll(checkMySQLServers());
         results.addAll(checkMSSQLTables());
-        results.addAll(checkMSSQLPrimaryKeys());
         results.addAll(checkRowCounts());
         results.addAll(checkMissingMySQLColumns());
+        results.addAll(checkNoticeDataConsistency());
         logResults(results);
         return results;
     }
@@ -176,35 +180,7 @@ public class MSSQLStateCheck {
     }
 
     /**
-     * Проверка 4. Первичные ключи таблиц MSSQL (для синхронизации нужен
-     * ключ "Код" - по нему выполняются вставки/удаления/сравнение).
-     */
-    public ArrayList<HashMap> checkMSSQLPrimaryKeys() {
-        ArrayList<HashMap> results = new ArrayList<HashMap>();
-        HashMap names = SyncLots.getTableNamesMap();
-        for (Object keyObj : names.keySet()) {
-            String myTable = (String) keyObj;
-            String msTable = names.get(myTable).toString();
-            try {
-                GetElementsArray t = new GetElementsArray("MSSql", msTable);
-                String pk = t.getPrimaryKey(null);
-                if (pk == null || pk.trim().isEmpty()) {
-                    results.add(makeResult("Ключ MSSQL: " + myTable, "ERROR",
-                            "У таблицы [" + msTable + "] нет первичного ключа - синхронизация по Код невозможна"));
-                } else {
-                    results.add(makeResult("Ключ MSSQL: " + myTable, "OK",
-                            "Таблица [" + msTable + "], первичный ключ: " + pk));
-                }
-            } catch (Exception ex) {
-                results.add(makeResult("Ключ MSSQL: " + myTable, "ERROR",
-                        "Ошибка чтения ключа [" + msTable + "]: " + ex.getMessage()));
-            }
-        }
-        return results;
-    }
-
-    /**
-     * Проверка 5. Сравнение числа строк mySQL и MSSQL (статус синхронизации).
+     * Проверка 4. Сравнение числа строк mySQL и MSSQL (статус синхронизации).
      */
     public ArrayList<HashMap> checkRowCounts() {
         ArrayList<HashMap> results = new ArrayList<HashMap>();
@@ -244,7 +220,7 @@ public class MSSQLStateCheck {
     }
 
     /**
-     * Проверка 6. Колонки MSSQL, отсутствующие в mySQL-таблице.
+     * Проверка 5. Колонки MSSQL, отсутствующие в mySQL-таблице.
      * Отчет БЕЗ изменений структуры: сами колонки добавляет синхронизация
      * (SyncLots.checkAndAddMissingColumns) либо действие check_columns в веб.
      */
@@ -280,6 +256,158 @@ public class MSSQLStateCheck {
             results.add(makeResult("Колонки mySQL: " + TableSql, err(ex.toString())));
         }
         return results;
+    }
+
+    /**
+     * Проверка 6. Соответствие данных колонки «Извещение» (mySQL «Извещение»
+     * <-> MSSQL «КодПартииИзвещенияRQ»). Для каждой строки MSSQL с
+     * заполненным кодом партии извещения проверяется, что в mySQL у строки
+     * с тем же ключом (Код <-> ID) стоит ТО ЖЕ значение. Пустые коды и "0"
+     * считаются эквивалентными и не проверяются (как в LotDedup/LotsCompare).
+     *
+     * Проверка применяется только к парам таблиц, где обе колонки и ключи
+     * (ID / Код) существуют; структура не изменяется. Расхождения
+     * устраняются самой синхронизацией (SyncLots переносит КодПартииИзвещенияRQ
+     * в Извещение при каждом проходе).
+     */
+    public ArrayList<HashMap> checkNoticeDataConsistency() {
+        ArrayList<HashMap> results = new ArrayList<HashMap>();
+        String myCol = "Извещение";
+        String msCol = "КодПартииИзвещенияRQ";
+        String msTable;
+        try {
+            msTable = SyncLots.getTableNamesMap().get(TableSql).toString();
+        } catch (Exception ex) {
+            results.add(makeResult("Данные Извещение: " + TableSql, err("таблица не найдена в карте синхронизации")));
+            return results;
+        }
+        try {
+            // наличие необходимых колонок: проверка применима только если
+            // колонки извещения И ключевые колонки есть в обеих таблицах
+            boolean myNotice = hasColumn("mySql", TableSql, myCol);
+            boolean msNotice = hasColumn("MSSql", msTable, msCol);
+            boolean myKey = hasColumn("mySql", TableSql, "ID");
+            boolean msKey = hasColumn("MSSql", msTable, "Код");
+            if (!myNotice || !msNotice || !myKey || !msKey) {
+                results.add(makeResult("Данные Извещение: " + TableSql, "OK",
+                        "Проверка не применима к этой паре таблиц (колонки: mySQL " + myCol + " - "
+                        + (myNotice ? "есть" : "нет") + ", MSSQL " + msCol + " - " + (msNotice ? "есть" : "нет")
+                        + "; ключи: ID - " + (myKey ? "есть" : "нет") + ", Код - " + (msKey ? "есть" : "нет") + ")"));
+                return results;
+            }
+            ArrayList myFields = new ArrayList();
+            myFields.add("ID");
+            myFields.add(myCol);
+            ArrayList msFields = new ArrayList();
+            msFields.add("Код");
+            msFields.add(msCol);
+            ArrayList myData = new GetElementsArray("mySql", TableSql).GetArray(null, myFields, 0, 0);
+            ArrayList rqData = new GetElementsArray("MSSql", msTable).GetArray(null, msFields, 0, 0);
+            HashMap res = analyzeNoticeData(myData, rqData);
+            long checked = (Long) res.get("checked");
+            long mismatch = (Long) res.get("mismatch");
+            long missing = (Long) res.get("missing");
+            ArrayList examples = (ArrayList) res.get("examples");
+            String status;
+            StringBuilder detail = new StringBuilder();
+            detail.append("строк с заполненным кодом извещения в MSSQL: ").append(checked)
+                  .append("; нет строки в mySQL: ").append(missing);
+            if (mismatch == 0) {
+                status = "OK";
+                detail.append("; значения «Извещение» в mySQL совпадают с MSSQL");
+            } else {
+                status = "WARN";
+                detail.append("; ОТЛИЧИЙ: ").append(mismatch)
+                      .append(" (в mySQL значение не совпадает с MSSQL). Примеры: ")
+                      .append(joinList(examples))
+                      .append(". Обновляется синхронизацией - запустите синхронизацию MSSQL для этой таблицы");
+            }
+            results.add(makeResult("Данные Извещение: " + TableSql, status, detail.toString()));
+        } catch (Exception ex) {
+            results.add(makeResult("Данные Извещение: " + TableSql, err(ex.toString())));
+        }
+        return results;
+    }
+
+    /**
+     * Сравнение данных «Извещение» без обращения к БД (вызывается
+     * checkNoticeDataConsistency и юнит-тестами).
+     * @param myData - строки mySQL (поля ID, Извещение)
+     * @param rqData - строки MSSQL (поля Код, КодПартииИзвещенияRQ)
+     * @return HashMap: checked (строк MSSQL с заполненным извещением),
+     *         mismatch (значение в mySQL отличается), missing (нет строки
+     *         в mySQL по ключу), examples (ArrayList, до 5 примеров)
+     */
+    public static HashMap analyzeNoticeData(ArrayList myData, ArrayList rqData) {
+        HashMap myById = new HashMap();
+        if (myData != null) {
+            for (Object o : myData) {
+                HashMap r = (HashMap) o;
+                Object id = r.get("ID");
+                if (id != null) {
+                    myById.put(id.toString().trim(), r);
+                }
+            }
+        }
+        long checked = 0;
+        long mismatch = 0;
+        long missing = 0;
+        ArrayList examples = new ArrayList();
+        if (rqData != null) {
+            for (Object o : rqData) {
+                HashMap rq = (HashMap) o;
+                Object code = rq.get("Код");
+                String msNotice = normNoticeCode(rq.get("КодПартииИзвещенияRQ"));
+                if (!isRealNotice(msNotice)) {
+                    continue; // пустой код извещения / "0" - проверять нечего
+                }
+                checked++;
+                HashMap my = code == null ? null : (HashMap) myById.get(code.toString().trim());
+                if (my == null) {
+                    missing++;
+                    continue;
+                }
+                String myNotice = normNoticeCode(my.get("Извещение"));
+                if (!myNotice.equals(msNotice) && examples.size() < 5) {
+                    examples.add("Код " + code.toString().trim() + ": mySQL '" + myNotice
+                            + "' -> MSSQL '" + msNotice + "'");
+                }
+                if (!myNotice.equals(msNotice)) {
+                    mismatch++;
+                }
+            }
+        }
+        HashMap res = new HashMap();
+        res.put("checked", Long.valueOf(checked));
+        res.put("mismatch", Long.valueOf(mismatch));
+        res.put("missing", Long.valueOf(missing));
+        res.put("examples", examples);
+        return res;
+    }
+
+    /** null -> "", остальное - trim(). */
+    private static String normNoticeCode(Object o) {
+        return o == null ? "" : o.toString().trim();
+    }
+
+    /** Код извещения "реальный" - заполнен и не равен "0" (как в LotsCompare). */
+    private static boolean isRealNotice(String s) {
+        return !s.isEmpty() && !"0".equals(s);
+    }
+
+    /** Есть ли колонка в таблице (наличие необходимых колонок; структуру не изменяет). */
+    private static boolean hasColumn(String dbType, String table, String column) {
+        try {
+            ArrayList cols = new GetElementsArray(dbType, table).GetColumnNames();
+            for (Object c : cols) {
+                if (column.equalsIgnoreCase(c.toString())) {
+                    return true;
+                }
+            }
+        } catch (Exception ex) {
+            /* таблица недоступна - колонка считается отсутствующей */
+        }
+        return false;
     }
 
     /**
