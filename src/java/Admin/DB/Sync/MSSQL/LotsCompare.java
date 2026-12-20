@@ -154,8 +154,23 @@ public final class LotsCompare {
         summary.put("only_mysql", onlyMy);
         summary.put("only_mssql", onlyMs);
 
+        // Проблемные строки идут ПЕРВЫМИ (diff -> нет в MSSQL -> нет в mySQL),
+        // совпадения - в конце: при усечении длинной выборки на странице
+        // ручного контроля категории "отличается"/"нет" всегда видны.
+        // Сортировка стабильная - исходный порядок внутри категории сохраняется.
+        ArrayList problemFirst = new ArrayList(rows.size());
+        for (int cat = 0; cat < 4; cat++) {
+            String statusOf = cat == 0 ? "diff" : (cat == 1 ? "only_mysql" : (cat == 2 ? "only_mssql" : "match"));
+            for (Object o : rows) {
+                HashMap r = (HashMap) o;
+                if (statusOf.equals(r.get("status"))) {
+                    problemFirst.add(r);
+                }
+            }
+        }
+
         HashMap result = new HashMap();
-        result.put("rows", rows);
+        result.put("rows", problemFirst);
         result.put("summary", summary);
         return result;
     }

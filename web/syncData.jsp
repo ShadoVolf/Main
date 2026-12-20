@@ -44,6 +44,22 @@
                              отмечается состояние: соответствует / отличается
                              (с перечнем отличий) / отсутствует в MSSQL /
                              отсутствует в mySQL (LotsCompare.compare).
+                             Проблемные строки (отличаются / нет копии) идут
+                             первыми - при усечении выборки не пропадают.
+
+  GET mode=progress       - текущий прогресс синхронизации (SyncProgress,
+                             память JVM): по каждой таблице MSSQL отдельно и
+                             по mySQL (проверка/репликация/текущая таблица) +
+                             краткие сводки диагностик для строки статуса.
+
+  POST action=clear_log       - очистка живого лога (SyncLogHub, память JVM);
+                                журналы в БД не затрагиваются.
+  POST action=save_table_settings - сохранение настроек таблицы синхронизации
+                                MSSQL (synctablesrq): параметр table, timer
+                                (минуты).
+  POST action=save_mysql_settings - сохранение настроек резервного сервера
+                                mySQL (slave_servers_list): ip, timer (часы),
+                                start (время запуска HH:mm).
 
   Каждое действие пишет запись в соответствующий журнал (Loging.DB_LOG /
   Loging.MS_DB_LOG) и в живой лог (SyncLogHub) с именем пользователя.
@@ -151,6 +167,103 @@
         return j.toString();
     }
 
+    /* прогресс синхронизации одного канала (SyncProgress, память JVM) */
+    private static String appendProgress(String channel) {
+        StringBuilder j = new StringBuilder(1024);
+        j.append("[");
+        try {
+            ArrayList recs = Admin.DB.Sync.SyncProgress.snapshot(channel);
+            for (int i = 0; i < recs.size(); i++) {
+                HashMap r = (HashMap) recs.get(i);
+                if (i > 0) j.append(",");
+                j.append("{\"table\":\"").append(jesc(nv(r.get("table"))))
+                  .append("\",\"percent\":").append(r.get("percent"))
+                  .append(",\"stage\":\"").append(jesc(nv(r.get("stage"))))
+                  .append("\",\"status\":\"").append(jesc(nv(r.get("status"))))
+                  .append("\",\"error\":\"").append(jesc(nv(r.get("error"))))
+                  .append("\",\"time\":\"").append(jesc(nv(r.get("time"))))
+                  .append("\"}");
+            }
+        } catch (Exception e) {
+            j.append("{\"table\":\"Ошибка чтения прогресса: ").append(jesc(e.toString()))
+             .append("\",\"percent\":0,\"stage\":\"\",\"status\":\"error\",\"error\":\"\",\"time\":\"\"}");
+        }
+        j.append("]");
+        return j.toString();
+    }
+
+    /* краткие сводки диагностик одного канала для строки статуса */
+    private static String appendNotice(String channel) {
+        String n = Admin.DB.Sync.SyncProgress.getNotice(channel);
+        return n == null ? "" : n;
+    }
+
+    /* краткие результаты проверки состояния по каждой таблице (test_mssql) */
+    private static String appendChecks() {
+        StringBuilder j = new StringBuilder(1024);
+        j.append("{\"checks\":{");
+        HashMap checks = Admin.DB.Sync.SyncProgress.snapshotChecks();
+        Object time = checks.get("__time");
+        boolean first = true;
+        java.util.Iterator it = checks.keySet().iterator();
+        while (it.hasNext()) {
+            String k = (String) it.next();
+            if (k.equals("__time")) continue;
+            Object v = checks.get(k);
+            String brief = "";
+            String ok = "false";
+            if (v instanceof HashMap) {
+                brief = nv(((HashMap) v).get("brief"));
+                ok = nv(((HashMap) v).get("ok"));
+                if (ok.length() == 0) ok = "false";
+            }
+            if (!first) j.append(",");
+            first = false;
+            j.append("\"").append(jesc(k)).append("\":{\"brief\":\"").append(jesc(brief))
+             .append("\",\"ok\":").append(ok).append("}");
+        }
+        j.append("},\"time\":\"").append(jesc(nv(time))).append("\"}");
+        return j.toString();
+    }
+
+    /* общий статус mySQL одной строкой: серверы online по ролям + состояние репликации */
+    private static String buildMysqlSummary(HashMap control) {
+        try {
+            int online = 0, masters = 0, ctrl = 0, slaves = 0;
+            ArrayList all = Servers.listServers("mySql");
+            for (int i = 0; i < all.size(); i++) {
+                HashMap s = (HashMap) all.get(i);
+                if (!"1".equals(nv(s.get("Online")))) continue;
+                online++;
+                String role = nv(s.get("Role"));
+                if (role.equals("Master")) masters++;
+                else if (role.equals("Control")) ctrl++;
+                else if (role.equals("Slave")) slaves++;
+            }
+            int run = 0, work = 0, total = 0;
+            try {
+                GetElementsArray t = new GetElementsArray("mySql", "slave_servers_list", control);
+                ArrayList rows = t.GetArray(null, null, 0, 0);
+                total = rows.size();
+                for (int i = 0; i < rows.size(); i++) {
+                    HashMap r = (HashMap) rows.get(i);
+                    if (nv(r.get("Sync")).equalsIgnoreCase("Run")) run++;
+                    String w = nv(r.get("Work"));
+                    if (w.equals("1") || w.equalsIgnoreCase("true")) work++;
+                }
+            } catch (Exception e) {
+                return "mySQL: серверов online " + online + " (Master " + masters + ", Control " + ctrl + ", Slave " + slaves
+                        + "); состояние репликации: " + e.getMessage();
+            }
+            String state = total == 0 ? "резервные серверы не настроены"
+                    : (work > 0 ? "выполняется цикл" : (run > 0 ? "включена, ожидание таймера" : "остановлена"));
+            return "mySQL: серверов online " + online + " (Master " + masters + ", Control " + ctrl + ", Slave " + slaves
+                    + "); репликация: " + state + " (включена на " + run + " из " + total + ")";
+        } catch (Exception e) {
+            return "mySQL: не удалось получить статус - " + e.getMessage();
+        }
+    }
+
     /* сравнительная таблица mySQL <-> MSSQL (ручной контроль, таблица LotRK) */
     private static String compareLotsJson() {
         StringBuilder j = new StringBuilder(65536);
@@ -168,8 +281,10 @@
             HashMap summary = (HashMap) cmp.get("summary");
             ArrayList rows = (ArrayList) cmp.get("rows");
 
-            /* максимум строк в ответе - для страницы ручного контроля */
-            final int MAX_ROWS = 2000;
+            /* максимум строк в ответе - для страницы ручного контроля;
+               проблемные строки (diff / нет копии) LotsCompare ставит первыми,
+               поэтому при усечении они не пропадают */
+            final int MAX_ROWS = 5000;
             boolean truncated = rows.size() > MAX_ROWS;
 
             j.append("{\"table\":\"LotRK\",\"summary\":{")
@@ -309,7 +424,25 @@
                 j.append("{\"name\":\"Ошибка чтения synctablesrq: ").append(jesc(e.toString()))
                   .append("\",\"timer\":\"\",\"status\":\"\",\"work\":\"\",\"syncStatus\":\"\",\"syncType\":\"\"}");
             }
-            j.append("]}");
+            j.append("]");
+
+            /* общий статус mySQL одной строкой (репликация между серверами) */
+            String mysqlSummary = buildMysqlSummary(control);
+            j.append(",\"mysqlSummary\":\"").append(jesc(mysqlSummary)).append("\"");
+            j.append("}");
+            out.print(j.toString());
+            return;
+        }
+
+        /* ---- прогресс синхронизации + краткие сводки (из памяти JVM) ---- */
+        if (mode.equals("progress")) {
+            StringBuilder j = new StringBuilder(4096);
+            j.append("{\"mssql\":").append(appendProgress(SyncLogHub.MSSQL));
+            j.append(",\"mysql\":").append(appendProgress(SyncLogHub.MYSQL));
+            j.append(",\"notice\":{\"mysql\":\"").append(jesc(appendNotice(SyncLogHub.MYSQL)))
+              .append("\",\"mssql\":\"").append(jesc(appendNotice(SyncLogHub.MSSQL))).append("\"}");
+            j.append(",\"checks\":").append(appendChecks());
+            j.append("}");
             out.print(j.toString());
             return;
         }
@@ -391,6 +524,105 @@
         HashMap mainS = (HashMap) mainH.get("Server");
         HashMap control = (HashMap) ctrlH.get("Server");
         StringBuilder j = new StringBuilder(2048);
+
+        /* ---- очистка живого лога (память JVM; журналы БД не трогаем) ---- */
+        if (action.equals("clear_log")) {
+            SyncLogHub.clearAll();
+            Admin.DB.Sync.SyncProgress.clearNotices();
+            Loging.DB_LOG(mainS, control, "Очистка живого лога (" + who + ")",
+                    "Буферы живого лога (SyncLogHub) очищены пользователем со страницы «Синхронизация БД». Постоянные журналы db_sync_log / db_mssql_sync_log не изменялись.");
+            out.print("{\"ok\":true,\"message\":\"Живой лог очищен (постоянные журналы в БД сохранены)\"}");
+            return;
+        }
+
+        /* ---- сохранение настроек таблицы синхронизации MSSQL (synctablesrq) ---- */
+        if (action.equals("save_table_settings")) {
+            String tableParam = nv(request.getParameter("table"));
+            String timerParam = nv(request.getParameter("timer"));
+            if (tableParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Не указана таблица\"}");
+                return;
+            }
+            if (timerParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Не указан таймер\"}");
+                return;
+            }
+            int timer;
+            try {
+                timer = Integer.parseInt(timerParam);
+                if (timer < 1 || timer > 1440) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                out.print("{\"ok\":false,\"message\":\"Таймер должен быть целым числом минут от 1 до 1440\"}");
+                return;
+            }
+            try {
+                /* таблица должна существовать в synctablesrq */
+                GetElementsArray tg = new GetElementsArray("mySql", "synctablesrq", control);
+                HashMap uslChk = new HashMap();
+                uslChk.put("Name", tableParam);
+                if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
+                    out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в synctablesrq\"}");
+                    return;
+                }
+                SaveIntoBase st = new SaveIntoBase("mySql", "synctablesrq", control);
+                HashMap usl = new HashMap();
+                usl.put("Name", tableParam);
+                HashMap data = new HashMap();
+                data.put("Timer", String.valueOf(timer));
+                st.update(usl, data);
+                Loging.MS_DB_LOG(mainS, control, "Изменение настроек таблицы " + tableParam + " (" + who + ")",
+                        "synctablesrq: Timer=" + timer + " мин. Изменение выдано со страницы «Синхронизация БД».");
+                out.print("{\"ok\":true,\"message\":\"Настройки таблицы " + jesc(tableParam) + " сохранены: таймер " + timer + " мин\"}");
+            } catch (Exception e) {
+                out.print("{\"ok\":false,\"message\":\"Ошибка записи настроек в synctablesrq: " + jesc(e.toString()) + "\"}");
+            }
+            return;
+        }
+
+        /* ---- сохранение настроек резервного сервера mySQL (slave_servers_list) ---- */
+        if (action.equals("save_mysql_settings")) {
+            String ipParam = nv(request.getParameter("ip"));
+            String timerParam = nv(request.getParameter("timer"));
+            String startParam = nv(request.getParameter("start"));
+            if (ipParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Не указан сервер\"}");
+                return;
+            }
+            if (timerParam.length() == 0 && startParam.length() == 0) {
+                out.print("{\"ok\":false,\"message\":\"Нечего сохранять: укажите таймер или время запуска\"}");
+                return;
+            }
+            try {
+                int timer = -1;
+                if (timerParam.length() > 0) {
+                    try {
+                        timer = Integer.parseInt(timerParam);
+                        if (timer < 1 || timer > 720) throw new NumberFormatException();
+                    } catch (NumberFormatException e) {
+                        out.print("{\"ok\":false,\"message\":\"Таймер должен быть целым числом часов от 1 до 720\"}");
+                        return;
+                    }
+                }
+                if (startParam.length() > 0 && !startParam.matches("^([01]?[0-9]|2[0-3]):[0-5][0-9]$")) {
+                    out.print("{\"ok\":false,\"message\":\"Время запуска должно быть в формате ЧЧ:мм (например 03:00)\"}");
+                    return;
+                }
+                SaveIntoBase st = new SaveIntoBase("mySql", "slave_servers_list", control);
+                HashMap usl = new HashMap();
+                usl.put("IP", ipParam);
+                HashMap data = new HashMap();
+                if (timer > 0) data.put("Sync_Timer", String.valueOf(timer));
+                if (startParam.length() > 0) data.put("Start_Time", startParam);
+                st.update(usl, data);
+                Loging.DB_LOG(mainS, control, "Изменение настроек резервного сервера " + ipParam + " (" + who + ")",
+                        "slave_servers_list: " + (timer > 0 ? "Sync_Timer=" + timer + " ч. " : "")
+                        + (startParam.length() > 0 ? "Start_Time=" + startParam : "") + ". Изменение выдано со страницы «Синхронизация БД».");
+                out.print("{\"ok\":true,\"message\":\"Настройки сервера " + jesc(ipParam) + " сохранены\"}");
+            } catch (Exception e) {
+                out.print("{\"ok\":false,\"message\":\"Ошибка записи настроек в slave_servers_list: " + jesc(e.toString()) + "\"}");
+            }
+            return;
+        }
 
         /* ---- запуск синхронизации mySQL (в фоне) ---- */
         if (action.equals("start_mysql")) {
@@ -504,35 +736,69 @@
             return;
         }
 
-        /* ---- проверки состояния MSSQL (в фоне, результаты в живом логе) ---- */
+        /* ---- проверки состояния MSSQL (в фоне, результаты в живом логе + строка статуса) ---- */
         if (action.equals("test_mssql")) {
+            String tableParam = nv(request.getParameter("table"));
+            if (tableParam.length() == 0) tableParam = "all";
+            final String fTable = tableParam;
             final String whoF = who;
             Thread th = new Thread(new Runnable() {
                 public void run() {
                     SyncLogHub.log(SyncLogHub.MSSQL, "Запущены проверки состояния MSSQL (пользователь: " + whoF + ")");
                     HashMap names = SyncLots.getTableNamesMap();
-                    java.util.Iterator it = names.keySet().iterator();
+                    ArrayList targets = new ArrayList();
+                    java.util.Iterator itN = names.keySet().iterator();
+                    while (itN.hasNext()) {
+                        String nm = (String) itN.next();
+                        if (fTable.equals("all") || fTable.equals(nm)) targets.add(nm);
+                    }
+                    int okCount = 0, problemCount = 0, checked = 0;
+                    java.util.Iterator it = targets.iterator();
                     while (it.hasNext()) {
                         String table = (String) it.next();
+                        checked++;
                         try {
                             MSSQLStateCheck check = new MSSQLStateCheck(table);
                             ArrayList results = check.runAllChecks();
+                            int bad = 0;
+                            StringBuilder badNames = new StringBuilder();
                             for (int i = 0; i < results.size(); i++) {
                                 HashMap r = (HashMap) results.get(i);
                                 SyncLogHub.log(SyncLogHub.MSSQL, "[Проверка MSSQL] " + r.get("name") + ": " + r.get("status") + " - " + r.get("detail"));
+                                if (!"OK".equals(r.get("status"))) {
+                                    bad++;
+                                    if (badNames.length() > 0) badNames.append(", ");
+                                    badNames.append(nv(r.get("name")));
+                                }
                             }
+                            if (bad == 0) {
+                                okCount++;
+                                SyncProgress.putCheck(table, results.size() + " проверок - OK", true);
+                            } else {
+                                problemCount++;
+                                SyncProgress.putCheck(table, bad + " из " + results.size() + ": " + badNames.toString(), false);
+                            }
+                            SyncProgress.putNotice(SyncLogHub.MSSQL, "Проверка MSSQL: таблиц проверено " + checked
+                                    + " (" + targets.size() + "), без проблем " + okCount + ", с проблемами " + problemCount);
                         } catch (Exception e) {
+                            problemCount++;
                             SyncLogHub.log(SyncLogHub.MSSQL, "[Проверка MSSQL] ОШИБКА проверки " + table + ": " + e.toString());
+                            SyncProgress.putCheck(table, "ошибка проверки: " + e.getMessage(), false);
                         }
                     }
-                    SyncLogHub.log(SyncLogHub.MSSQL, "Проверки состояния MSSQL завершены");
+                    SyncProgress.putNotice(SyncLogHub.MSSQL, "Проверка MSSQL завершена: таблиц " + checked
+                            + ", без проблем " + okCount + ", с проблемами " + problemCount);
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Проверки состояния MSSQL завершены: таблиц " + checked
+                            + ", без проблем " + okCount + ", с проблемами " + problemCount + " (сводка - в строке статуса)");
                 }
             });
             th.setDaemon(true);
             th.start();
             Loging.MS_DB_LOG(mainS, control, "Запуск проверок состояния MSSQL из web-интерфейса (" + who + ")",
-                    "Команда выдана со страницы «Синхронизация БД». Результаты выводятся в живой лог.");
-            out.print("{\"ok\":true,\"message\":\"Проверки состояния MSSQL запущены в фоне - результаты появятся в живом логе\"}");
+                    "Команда выдана со страницы «Синхронизация БД». Результаты выводятся в живой лог и кратко - в строку статуса (по каждой таблице).");
+            out.print("{\"ok\":true,\"message\":\"Проверка состояния MSSQL запущена в фоне"
+                    + (fTable.equals("all") ? " для всех таблиц" : " для таблицы " + jesc(fTable))
+                    + " - результаты появятся в живом логе и кратко в строке статуса\"}");
             return;
         }
 
@@ -584,7 +850,7 @@
             return;
         }
 
-        /* ---- скан дубликатов без удаления (в фоне) ---- */
+        /* ---- скан дубликатов без удаления (в фоне, таблица или все) ---- */
         if (action.equals("check_dups")) {
             String tableParam = nv(request.getParameter("table"));
             if (tableParam.length() == 0) tableParam = "LotRK";
@@ -592,29 +858,50 @@
             final String whoF = who;
             Thread th = new Thread(new Runnable() {
                 public void run() {
-                    SyncLogHub.log(SyncLogHub.MSSQL, "Запущен скан дубликатов таблицы " + fTable + " (пользователь: " + whoF + ", без удаления)");
-                    try {
-                        MSSQLStateCheck check = new MSSQLStateCheck(fTable);
-                        HashMap dup = check.scanDuplicates();
-                        if (dup.containsKey("error")) {
-                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + dup.get("error"));
-                        } else {
-                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] " + fTable + ": mySQL всего " + dup.get("mysql_total")
-                                    + ", под удаление " + dup.get("mysql_delete") + " (мусорных " + dup.get("mysql_junk")
-                                    + "); MSSQL всего " + dup.get("mssql_total") + ", под удаление " + dup.get("mssql_delete")
-                                    + " (мусорных " + dup.get("mssql_junk") + ")");
-                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] Удаление выполняет сама синхронизация (LotsRK) - запустите её для очистки дубликатов");
+                    HashMap names = SyncLots.getTableNamesMap();
+                    ArrayList targets = new ArrayList();
+                    if (fTable.equals("all")) {
+                        java.util.Iterator itN = names.keySet().iterator();
+                        while (itN.hasNext()) targets.add(itN.next());
+                    } else {
+                        targets.add(fTable);
+                    }
+                    SyncLogHub.log(SyncLogHub.MSSQL, "Запущен скан дубликатов (" + (fTable.equals("all") ? "все таблицы" : fTable)
+                            + ", пользователь: " + whoF + ", без удаления)");
+                    StringBuilder summary = new StringBuilder();
+                    java.util.Iterator it = targets.iterator();
+                    while (it.hasNext()) {
+                        String table = (String) it.next();
+                        try {
+                            MSSQLStateCheck check = new MSSQLStateCheck(table);
+                            HashMap dup = check.scanDuplicates();
+                            if (dup.containsKey("error")) {
+                                SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + dup.get("error"));
+                                SyncProgress.putNotice(SyncLogHub.MSSQL, "Скан дубликатов " + table + ": ОШИБКА - " + dup.get("error"));
+                            } else {
+                                String line = table + ": mySQL " + dup.get("mysql_total") + " (мусор " + dup.get("mysql_junk")
+                                        + ", дубл. " + dup.get("mysql_delete") + "), MSSQL " + dup.get("mssql_total")
+                                        + " (мусор " + dup.get("mssql_junk") + ", дубл. " + dup.get("mssql_delete") + ")";
+                                SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] " + line);
+                                if (summary.length() > 0) summary.append(" · ");
+                                summary.append(line);
+                            }
+                        } catch (Exception e) {
+                            SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + e.toString());
                         }
-                    } catch (Exception e) {
-                        SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] ОШИБКА: " + e.toString());
+                    }
+                    if (summary.length() > 0) {
+                        SyncProgress.putNotice(SyncLogHub.MSSQL, "Скан дубликатов (без удаления): " + summary.toString());
+                        SyncLogHub.log(SyncLogHub.MSSQL, "[Дубликаты] Удаление выполняет сама синхронизация (LotsRK) - запустите её для очистки дубликатов");
                     }
                 }
             });
             th.setDaemon(true);
             th.start();
-            Loging.MS_DB_LOG(mainS, control, "Запуск скана дубликатов " + tableParam + " из web-интерфейса (" + who + ")",
+            Loging.MS_DB_LOG(mainS, control, "Запуск скана дубликатов " + (fTable.equals("all") ? "всех таблиц" : fTable) + " из web-интерфейса (" + who + ")",
                     "Скан выполняется без удаления. Данные удаляются только при запуске синхронизации LotsRK.");
-            out.print("{\"ok\":true,\"message\":\"Скан дубликатов " + jesc(tableParam) + " запущен в фоне - результаты в живом логе (без удаления)\"}");
+            out.print("{\"ok\":true,\"message\":\"Скан дубликатов " + jesc(fTable.equals("all") ? "всех таблиц" : fTable)
+                    + " запущен в фоне - результаты в живом логе и кратко в строке статуса (без удаления)\"}");
             return;
         }
 

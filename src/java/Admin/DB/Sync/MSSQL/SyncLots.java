@@ -270,7 +270,8 @@ public class SyncLots {
  
    public ArrayList AddRowIndex(String TableName, HashMap CurrentTable, String syncType) throws SQLException{
        BDService db= new BDService("mySql");
-   log_text("Начата синхронизация таблицы MSSQL "+CurrentTable.get("Name").toString()+"   "+ServerDate.getDB_STR());      
+   log_text("Начата синхронизация таблицы MSSQL "+CurrentTable.get("Name").toString()+"   "+ServerDate.getDB_STR());
+   Admin.DB.Sync.SyncProgress.start(SyncLogHub.MSSQL, TableName, "проверка статуса синхронизации");
         long start=System.currentTimeMillis();
        //********************************************************************************************
 // Проверка наличия необходимых таблиц на контрольном сервере и при необходимости их создание
@@ -308,6 +309,7 @@ public class SyncLots {
                 String PrimaryKey_Main=(String) Utils.Utility.getKeyByValue(TableFields,PrimaryIndex);
                 usl2.put(PrimaryKey_Main, MainIndex);
                 int rowCount=main.GetCount(usl2);
+                int totalRows=rowCount; // для расчета процента (rowCount уменьшается в цикле)
                 int bdCount=0;
                     while(rowCount>0){
                          log_text("Начато чтение данных... "+ServerDate.getTime());
@@ -322,7 +324,10 @@ public class SyncLots {
                          bdCount=bdCount+2000;
                          rowCount=rowCount-2000;
                          log_text("Запись данных  завершена в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime());
-                       
+                        // прогресс: поблочная запись MSSQL -> mySQL ~ 10-95%
+                        Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableName,
+                                10+(totalRows>0?bdCount*85/totalRows:85), "перенос блоков MSSQL -> mySQL ("+String.valueOf(bdCount)+" из "+String.valueOf(totalRows)+")");
+
                     }
   }
   else if((SyncStatus>100.2 & !syncType.equals("Add")) || syncType.equals("Full")){
@@ -335,6 +340,7 @@ public class SyncLots {
 //**************************************************************************************
       int bdCount=0;
       int count=main.GetCount(null);
+      int totalRows=count; // для расчета процента (count уменьшается в цикле)
       Connection base=Connect.getConnection("mySql", MainServer);
       boolean oldAutoCommit=base.getAutoCommit();
       try {
@@ -352,6 +358,9 @@ public class SyncLots {
                     bdCount=bdCount+2000;
                     count=count-2000;
                     log_text("Запись данных  завершена в  "+ CurrentTable.get("Name").toString()+ " сервера "+MainServer.get("IP").toString()+"  "+ServerDate.getTime());
+                    // прогресс: полная замена таблицы ~ 10-95%
+                    Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableName,
+                            10+(totalRows>0?bdCount*85/totalRows:85), "полная замена таблицы ("+String.valueOf(bdCount)+" из "+String.valueOf(totalRows)+")");
                    }
           base.commit();
           log_text("Транзакция зафиксирована - таблица "+TableName+" заменена данными MSSQL "+ServerDate.getTime());
@@ -382,6 +391,7 @@ public class SyncLots {
   usl.put("Name",CurrentTable.get("Name").toString());
   SaveIntoBase st_control= new SaveIntoBase("mySql","synctablesrq",ControlServer);
   st_control.UpdatePR(usl,CurrentTable,"control");
+  Admin.DB.Sync.SyncProgress.done(SyncLogHub.MSSQL, TableName);
        return log;
    }  /**
    * Удаляем пустые записи и дубликаты из данных таблицы RQ (MSSQL).
@@ -1057,6 +1067,7 @@ public class SyncLots {
      */
     public boolean DeleteSql(ArrayList Data){
         boolean result= false;
+        Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 22, "удаление лишних строк из mySQL ("+String.valueOf(Data==null?0:Data.size())+")");
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
         for (Object rec:Data){
             HashMap temp=(HashMap)rec;
@@ -1068,8 +1079,8 @@ public class SyncLots {
                 sqlError("удаления строки из mySQL " + TableSql, ex);
             }
         }
-        
-        return result; 
+
+        return result;
     }
     /**
      * Удаляет записи из таблицы RQ (MSSQL).
@@ -1105,6 +1116,8 @@ public class SyncLots {
     public boolean UpdateSql(ArrayList Data){
         boolean result= false;
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
+        int total=(Data==null?0:Data.size());
+        int done=0;
         for (Object rec:Data){
                HashMap temp=(HashMap)rec;
                HashMap usl = new HashMap();
@@ -1114,14 +1127,19 @@ public class SyncLots {
             } catch (SQLException ex) {
                 sqlError("обновления строк в mySQL " + TableSql, ex);
             }
-           } 
-     return result;   
+            // прогресс: обновление mySQL ~ 60-70%
+            done++;
+            Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 60+(total>0?done*10/total:10), "обновление mySQL ("+String.valueOf(done)+"/"+String.valueOf(total)+")");
+           }
+     return result;
     }
     public boolean writeSql(ArrayList Data){
         boolean result= false;
         int ok=0;
         int fail=0;
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
+        int total=(Data==null?0:Data.size());
+        int done=0;
            for (Object rec:Data){
                // ДОБАВЛЕНО: построчная обработка ошибок - сбой одной строки
                // не прерывает перенос остальных
@@ -1133,6 +1151,9 @@ public class SyncLots {
                    log_text("ОШИБКА записи строки в mySQL "+TableSql+": "+ex.toString());
                    sqlError("записи строки в mySQL " + TableSql, ex);
                }
+               // прогресс: запись mySQL ~ 25-60%
+               done++;
+               Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 25+(total>0?done*35/total:35), "запись в mySQL ("+String.valueOf(done)+"/"+String.valueOf(total)+")");
            }
            if (Data!=null && !Data.isEmpty()){
                log_text("Записано строк в mySQL: "+String.valueOf(ok)+(fail>0?", ошибок: "+String.valueOf(fail):""));
@@ -1149,6 +1170,7 @@ public class SyncLots {
        // (SaveIntoBase.insertBatchMSSQL) - при сбое ROLLBACK, частичная запись
        // и порча данных исключены. Раньше каждая строка писалась отдельным
        // соединением с autocommit.
+       Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 72, "запись в MSSQL ("+String.valueOf(Data.size())+" строк, транзакция)");
        SaveIntoBase t = new SaveIntoBase("MSSql",TableNames.get(TableSql).toString());
        try {
            ArrayList arr= new ArrayList(Data);

@@ -157,6 +157,33 @@
   .cmpnote { padding:0 18px 14px; font-size:11px; color:#64748b; }
   .cmplbl { font-size:11px; color:#94a3b8; padding:6px 8px; background:#0f172a; border-radius:8px; font-weight:700; }
 
+  /* строка статуса: краткие ответы диагностик (скан дубликатов, проверки MSSQL) */
+  .statusline { display:none; flex-wrap:wrap; gap:6px 16px; background:#1e293b; border:1px solid #334155; border-radius:10px; padding:8px 12px; margin-bottom:14px; font-size:12px; }
+  .statusline.open { display:flex; }
+  .stline { display:flex; gap:8px; align-items:center; min-width:0; max-width:100%; }
+  .stlabel { font-weight:700; font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:#94a3b8; flex:none; }
+  .sttext { color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sttext.ok { color:#4ade80; }
+  .sttext.bad { color:#fca5a5; }
+
+  /* прогресс-бары синхронизации */
+  .pbar { height:7px; min-width:110px; background:#0f172a; border-radius:5px; overflow:hidden; border:1px solid #22304d; }
+  .pbar > div { height:100%; width:0; background:linear-gradient(90deg,#1d4ed8,#38bdf8); border-radius:5px; transition:width .6s; }
+  .pbar.done > div { background:#16a34a; }
+  .pbar.err > div { background:#b91c1c; }
+  .pstage { font-size:10.5px; color:#64748b; margin-top:3px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mysqlsum { font-size:11.5px; color:#7dd3fc; background:#0f172a; border:1px solid #22304d; border-radius:8px; padding:7px 10px; margin-bottom:10px; }
+  .myprog { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  .myprog .pt { display:flex; gap:10px; align-items:center; font-size:12.5px; color:#cbd5e1; flex-wrap:wrap; }
+  .myprog .pt b { color:#fff; }
+  .myprog .pp { margin-top:7px; }
+  .chkline { font-size:11px; color:#94a3b8; }
+
+  /* модальное окно настроек синхронизации */
+  .setsec { padding:12px 18px 2px; font-weight:700; font-size:12px; color:#94a3b8; text-transform:uppercase; letter-spacing:.4px; }
+  .set .in { background:#0c1526; color:#e2e8f0; border:1px solid #334155; border-radius:7px; padding:5px 8px; font-size:12px; font-family:inherit; width:90px; }
+  .set .in:focus { outline:1px solid #1d4ed8; }
+
   @media (max-width: 900px) {
     .cols { grid-template-columns: 1fr; }
     .who { margin-left:0; width:100%; }
@@ -175,6 +202,12 @@
   <div class="sub">Репликация серверов mySQL и перенос таблиц из MSSQL в mySQL: состояние, управление и живой журнал (db_sync_log / db_mssql_sync_log). Обновление без перезагрузки страницы.</div>
 
   <div class="banner" id="banner"></div>
+
+  <div class="statusline" id="statusline">
+    <div class="stline"><span class="stlabel">mySQL</span><span class="sttext" id="stMy">—</span></div>
+    <div class="stline"><span class="stlabel">MSSQL</span><span class="sttext" id="stMs">—</span></div>
+    <div class="stline" id="stChecks" style="display:none"><span class="stlabel">Проверки</span><span class="sttext" id="stChecksText"></span></div>
+  </div>
 
   <div class="ctrl">
     <div class="grp">
@@ -205,6 +238,10 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
         Проверить серверы
       </button>
+      <button class="btn ghost" type="button" id="btnSettings" title="Таблица настроек синхронизации по каждой таблице (таймеры) с возможностью изменения">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Настройки
+      </button>
     </div>
     <div class="grp">
       <span class="lbl">Диагностика MSSQL</span>
@@ -224,7 +261,8 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="8" height="16" rx="2"/><rect x="14" y="4" width="8" height="16" rx="2"/><path d="M10 12h4"/></svg>
         Сравнить с MSSQL
       </button>
-      <select id="dupTable" class="sel" title="Таблица для диагностики MSSQL">
+      <select id="dupTable" class="sel" title="Таблица для диагностики MSSQL (Все таблицы - скан по каждой таблице)">
+        <option value="all">Все таблицы</option>
         <option value="LotRK">LotRK</option>
         <option value="Извещение">Извещение</option>
         <option value="msk_rk">msk_rk</option>
@@ -241,6 +279,14 @@
     <div class="panel">
       <h2>Серверы mySQL <span class="hint" id="srvHint">(нажмите «Проверить серверы»)</span></h2>
       <div class="srv" id="srvBox"><span class="srvload">данные не загружены</span></div>
+      <h2 style="margin-top:14px">Общий статус mySQL</h2>
+      <div class="mysqlsum" id="mysqlSummary">загрузка…</div>
+      <h2 style="margin-top:14px">Выполнение: репликация mySQL</h2>
+      <div class="myprog" id="myProg" style="display:none">
+        <div class="pt"><b id="myProgTable">—</b><span class="kv" id="myProgPct"></span></div>
+        <div class="pp"><div id="myProgBarWrap"></div><div class="pstage" id="myProgStage"></div></div>
+      </div>
+      <div id="myProgIdle" class="empty">синхронизация mySQL не выполняется</div>
       <h2 style="margin-top:14px">Резервные серверы (репликация mySQL)</h2>
       <div id="slaveBox"><span class="empty">загрузка…</span></div>
     </div>
@@ -248,8 +294,8 @@
       <h2>Таблицы MSSQL → mySQL <span class="hint">(synctablesrq)</span></h2>
       <div style="overflow-x:auto">
         <table>
-          <thead><tr><th>Таблица</th><th>Таймер</th><th>Статус</th><th>Выполнение</th><th>Синхр., %</th><th></th></tr></thead>
-          <tbody id="tableBox"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+          <thead><tr><th>Таблица</th><th>Таймер</th><th>Статус</th><th>Выполнение</th><th>Синхр., %</th><th>Прогресс</th><th></th></tr></thead>
+          <tbody id="tableBox"><tr><td colspan="7" class="empty">загрузка…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -264,6 +310,7 @@
         <button type="button" data-f="ms">MSSQL</button>
       </div>
       <button class="btn sm ghost" type="button" id="pauseBtn">⏸ Пауза</button>
+      <button class="btn sm stop" type="button" id="btnClearLog" title="Очистить живой лог (постоянные журналы в БД сохраняются)">🗑 Очистить</button>
       <span class="cnt" id="logCnt">записей: 0</span>
     </div>
     <div class="log" id="logBox"><div class="nolog">Журнал пуст или ещё загружается…</div></div>
@@ -301,6 +348,32 @@
     </table>
   </div>
   <div class="cmpnote" id="cmpNote">Сравнение по первичному ключу (ID ↔ Код); набор номеров — без учёта порядка и повторов. Отметка «отличается» содержит перечень несовпадающих полей.</div>
+</div>
+
+<!-- Настройки синхронизации по каждой таблице -->
+<div class="ovl" id="setOvl"></div>
+<div class="cmp set" id="setBox" role="dialog" aria-modal="true">
+  <div class="cmphead">
+    <h2>Настройки синхронизации</h2>
+    <span class="cmplbl" id="setTime"></span>
+    <button class="btn sm ghost cls" type="button" id="setClose">✕ Закрыть</button>
+  </div>
+  <div class="chips" id="setMysqlSum"></div>
+  <div class="setsec">MSSQL → mySQL (synctablesrq) — таймер запуска по таблицам, минуты</div>
+  <div class="cmpbody">
+    <table>
+      <thead><tr><th>Таблица</th><th>Таймер, мин</th><th>Статус</th><th>Выполнение</th><th>Синхр., %</th><th></th></tr></thead>
+      <tbody id="setTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="setsec">Репликация mySQL (slave_servers_list) — периодичность, часы и время запуска</div>
+  <div class="cmpbody">
+    <table>
+      <thead><tr><th>Сервер</th><th>IP</th><th>Период, ч</th><th>Время запуска (ЧЧ:мм)</th><th>Репликация</th><th></th></tr></thead>
+      <tbody id="setSlavesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы.</div>
 </div>
 
 <script>
@@ -406,9 +479,15 @@ function loadLog() {
 }
 
 /* ---------- статус ---------- */
+var lastStatus = null;    // последний ответ mode=status (для настроек)
+var progData = null;      // последний ответ mode=progress
+
 function stBadge(cls, txt) { return '<span class="st ' + cls + '">' + txt + '</span>'; }
 
 function renderStatus(d) {
+  lastStatus = d;
+  /* общий статус mySQL одной строкой */
+  document.getElementById('mysqlSummary').textContent = d.mysqlSummary || 'не удалось получить статус';
   /* слейвы mySQL */
   var sb = document.getElementById('slaveBox'), sh = '';
   var run = 0, work = 0;
@@ -435,19 +514,22 @@ function renderStatus(d) {
     var t = d.tables[k];
     var isRun = String(t.status).toLowerCase() === 'run';
     var isWork = String(t.work).toLowerCase() === 'true';
-    th += '<tr>'
+    th += '<tr data-tname="' + esc(t.name) + '">'
         + '<td class="mono">' + esc(t.name) + '</td>'
         + '<td>' + esc(t.timer || '—') + ' мин</td>'
         + '<td>' + stBadge(isRun ? 'run' : 'stop', isRun ? 'Run' : 'Stop') + '</td>'
         + '<td>' + (isWork ? stBadge('work', 'выполняется') : '<span class="empty">ожидание</span>') + '</td>'
         + '<td class="mono">' + esc(t.syncStatus || '—') + '</td>'
+        + '<td class="progcell"><span class="empty">—</span></td>'
         + '<td><div class="acts">'
         + '<button class="btn sm run" type="button" onclick="act(\'start_mssql\',\'' + esc(t.name) + '\')" ' + (ADMIN ? '' : 'disabled') + '>Запустить</button>'
         + '<button class="btn sm stop" type="button" onclick="act(\'stop_mssql\',\'' + esc(t.name) + '\')" ' + (ADMIN ? '' : 'disabled') + '>Остановить</button>'
         + '</div></td>'
         + '</tr>';
   }
-  tb.innerHTML = th || '<tr><td colspan="6" class="empty">Таблицы синхронизации не найдены (synctablesrq пуст)</td></tr>';
+  tb.innerHTML = th || '<tr><td colspan="7" class="empty">Таблицы синхронизации не найдены (synctablesrq пуст)</td></tr>';
+  /* сразу отрисовать прогресс, если он уже известен */
+  if (progData) renderProgress(progData);
 }
 
 function loadStatus() {
@@ -465,6 +547,126 @@ function loadStatus() {
       renderStatus(d);
     })
     .catch(function () { document.getElementById('liveDot').className = 'live off'; });
+}
+
+/* ---------- прогресс синхронизации (SyncProgress, опрос 2 с) ---------- */
+function barInner(rec, withStage) {
+  var cls = rec.status === 'error' ? 'err' : (rec.status === 'done' ? 'done' : '');
+  var h = '<div class="pbar ' + cls + '"><div style="width:' + (rec.percent || 0) + '%"></div></div>';
+  if (withStage) {
+    h += '<div class="pstage">' + esc(rec.stage || '') + (rec.status === 'error' && rec.error ? ' — ' + esc(rec.error) : '') + '</div>';
+  }
+  return h;
+}
+
+/* запись прогресса mySQL для общего бара: репликация > проверка > текущая таблица */
+function pickMysql(list) {
+  var i, r;
+  for (i = 0; i < list.length; i++) { r = list[i]; if (r.table === 'репликация' && r.status === 'running') return r; }
+  for (i = 0; i < list.length; i++) { r = list[i]; if (r.table === 'проверка' && r.status === 'running') return r; }
+  for (i = 0; i < list.length; i++) { r = list[i]; if (r.status === 'running') return r; }
+  return list.length ? list[0] : null;
+}
+
+function setStText(id, text) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || '—';
+  el.className = 'sttext' + (/ош|сбой|проблем/i.test(text || '') ? ' bad' : (text ? ' ok' : ''));
+}
+
+function renderProgress(d) {
+  progData = d;
+  /* бары по каждой таблице MSSQL */
+  var ms = {};
+  for (var i = 0; i < (d.mssql || []).length; i++) ms[d.mssql[i].table] = d.mssql[i];
+  document.querySelectorAll('#tableBox tr[data-tname]').forEach(function (tr) {
+    var name = tr.getAttribute('data-tname');
+    var cell = tr.querySelector('.progcell');
+    if (!cell) return;
+    var rec = ms[name];
+    if (rec && (rec.status === 'running' || rec.status === 'error')) {
+      cell.innerHTML = barInner(rec, true);
+    } else if (rec && rec.status === 'done') {
+      cell.innerHTML = '<span class="chkline" style="color:#4ade80">✓ завершено</span><div class="pstage">' + esc(rec.time || '') + '</div>';
+    } else {
+      cell.innerHTML = '<span class="empty">—</span>';
+    }
+  });
+
+  /* общий бар mySQL: текущая синхронизируемая таблица / репликация */
+  var mrec = pickMysql(d.mysql || []);
+  var box = document.getElementById('myProg'), idle = document.getElementById('myProgIdle');
+  if (mrec) {
+    box.style.display = 'block';
+    idle.style.display = 'none';
+    document.getElementById('myProgTable').textContent = mrec.table;
+    document.getElementById('myProgPct').textContent = (mrec.percent || 0) + '%'
+      + (mrec.status === 'done' ? ' · завершено' : (mrec.status === 'error' ? ' · ошибка' : ''));
+    document.getElementById('myProgBarWrap').innerHTML = barInner(mrec, false);
+    var stg = mrec.stage || '';
+    if (mrec.status === 'error' && mrec.error) stg += ' — ' + mrec.error;
+    document.getElementById('myProgStage').textContent = stg;
+  } else {
+    box.style.display = 'none';
+    idle.style.display = 'block';
+  }
+
+  /* строка статуса: краткие ответы диагностик */
+  var n = d.notice || {};
+  setStText('stMy', n.mysql);
+  setStText('stMs', n.mssql);
+  var ch = d.checks || { checks: {}, time: '' };
+  var parts = [];
+  for (var name in (ch.checks || {})) {
+    var c = ch.checks[name];
+    parts.push(name + ' — ' + (c.ok ? '✔ ' : '✘ ') + c.brief);
+  }
+  var line = document.getElementById('stChecks');
+  if (parts.length) {
+    line.style.display = 'flex';
+    var tt = document.getElementById('stChecksText');
+    tt.innerHTML = parts.map(esc).join(' · ');
+    tt.className = 'sttext' + (parts.some(function (p) { return p.indexOf('✘ ') >= 0; }) ? ' bad' : ' ok');
+  } else {
+    line.style.display = 'none';
+  }
+  document.getElementById('statusline').className =
+    'statusline open' + ((n.mysql || n.mssql || parts.length) ? '' : '');
+}
+
+function loadProgress() {
+  if (window.__MOCK_SYNC__) {
+    if (window.__MOCK_SYNC__.progress) renderProgress(window.__MOCK_SYNC__.progress);
+    return;
+  }
+  fetch('syncData.jsp?mode=progress', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(renderProgress)
+    .catch(function () { /* тихо: следующий опрос через 2 с */ });
+}
+
+function clearLog() {
+  if (!ADMIN) { showBanner('Недостаточно прав для очистки лога (нужен уровень доступа 0-1)', 'warn'); return; }
+  fetch('syncData.jsp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: 'action=clear_log'
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    if (d.ok) {
+      entries = {}; order = [];
+      lastId = { my: 0, ms: 0 };
+      lastLive = { my: 0, ms: 0 };
+      renderLog();
+      showBanner(esc(d.message || 'Живой лог очищен'), 'ok');
+    } else {
+      showBanner(esc(d.message || 'Не удалось очистить лог'), 'err');
+    }
+  })
+  .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
 }
 
 /* ---------- тест серверов ---------- */
@@ -588,8 +790,14 @@ function renderCompare() {
       + '<td class="wrap">' + esc(r.diff) + '</td>'
       + '</tr>';
   }
-  document.getElementById('cmpBody').innerHTML =
-    h || '<tr><td colspan="10" class="empty">нет строк в выбранной категории</td></tr>';
+  /* пустая категория: объясняем почему (усечение выборки при большом числе строк) */
+  var emptyNote = '<tr><td colspan="10" class="empty">нет строк в выбранной категории';
+  if (!rows.length && (s[cmpFilter] || 0) > 0) {
+    emptyNote += ' — по сводке их ' + s[cmpFilter] + ', но они не попали в показанные первые ' + (cmpData.shown || 0)
+      + ' строк (выборка усечена). Проблемные строки отдаются первыми - обновите окно.';
+  }
+  emptyNote += '</td></tr>';
+  document.getElementById('cmpBody').innerHTML = h || emptyNote;
 }
 
 function openCompare() {
@@ -633,19 +841,120 @@ function closeCompare() {
   document.getElementById('cmpOvl').classList.remove('open');
 }
 
+/* ---------- настройки синхронизации (таблица по каждой таблице) ---------- */
+var setTables = [];  // копия строк synctablesrq для модалки
+var setSlaves = [];  // копия строк slave_servers_list для модалки
+
+function openSettings() {
+  if (!lastStatus) { showBanner('Статус ещё не загружен - подождите пару секунд и повторите', 'warn'); return; }
+  if (!ADMIN) { showBanner('Недостаточно прав для изменения настроек (нужен уровень доступа 0-1)', 'warn'); return; }
+  document.getElementById('setBox').classList.add('open');
+  document.getElementById('setOvl').classList.add('open');
+  document.getElementById('setTime').textContent = new Date().toLocaleTimeString('ru-RU');
+  document.getElementById('setMysqlSum').innerHTML =
+    '<span class="chip"><b>' + esc(lastStatus.mysqlSummary || '—') + '</b></span>';
+  buildSetTables();
+  buildSetSlaves();
+}
+
+function closeSettings() {
+  document.getElementById('setBox').classList.remove('open');
+  document.getElementById('setOvl').classList.remove('open');
+}
+
+function buildSetTables() {
+  setTables = lastStatus.tables || [];
+  var h = '';
+  for (var i = 0; i < setTables.length; i++) {
+    var t = setTables[i];
+    var isRun = String(t.status).toLowerCase() === 'run';
+    h += '<tr>'
+      + '<td class="mono">' + esc(t.name) + '</td>'
+      + '<td><input class="in" id="setT' + i + '" value="' + esc(t.timer || '') + '" inputmode="numeric" title="Период запуска синхронизации таблицы, минуты"></td>'
+      + '<td>' + stBadge(isRun ? 'run' : 'stop', isRun ? 'Run' : 'Stop') + '</td>'
+      + '<td>' + (String(t.work).toLowerCase() === 'true' ? stBadge('work', 'выполняется') : '<span class="empty">ожидание</span>') + '</td>'
+      + '<td class="mono">' + esc(t.syncStatus || '—') + '</td>'
+      + '<td><button class="btn sm run" type="button" onclick="saveTableSetting(' + i + ')">Сохранить</button></td>'
+      + '</tr>';
+  }
+  document.getElementById('setTablesBody').innerHTML =
+    h || '<tr><td colspan="6" class="empty">Таблицы синхронизации не найдены (synctablesrq пуст)</td></tr>';
+}
+
+function saveTableSetting(i) {
+  var t = setTables[i];
+  if (!t) return;
+  var timer = document.getElementById('setT' + i).value;
+  fetch('syncData.jsp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: 'action=save_table_settings&table=' + encodeURIComponent(t.name) + '&timer=' + encodeURIComponent(timer)
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    showBanner(esc(d.message || ''), d.ok ? 'ok' : 'err');
+    if (d.ok) setTimeout(loadStatus, 400);
+  })
+  .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
+}
+
+function buildSetSlaves() {
+  setSlaves = lastStatus.slaves || [];
+  var h = '';
+  for (var i = 0; i < setSlaves.length; i++) {
+    var s = setSlaves[i];
+    var isRun = String(s.sync).toLowerCase() === 'run';
+    h += '<tr>'
+      + '<td>' + esc(s.name || '') + '</td>'
+      + '<td class="mono">' + esc(s.ip || '') + '</td>'
+      + '<td><input class="in" id="setS' + i + '" value="' + esc(s.timer || '') + '" inputmode="numeric" title="Периодичность синхронизации, часы"></td>'
+      + '<td><input class="in" id="setP' + i + '" value="' + esc(s.start || '') + '" title="Время запуска синхронизации, ЧЧ:мм"></td>'
+      + '<td>' + stBadge(isRun ? 'run' : 'stop', isRun ? 'включена' : 'остановлена') + '</td>'
+      + '<td><button class="btn sm run" type="button" onclick="saveSlaveSetting(' + i + ')">Сохранить</button></td>'
+      + '</tr>';
+  }
+  document.getElementById('setSlavesBody').innerHTML =
+    h || '<tr><td colspan="6" class="empty">Резервные серверы не найдены (slave_servers_list пуст)</td></tr>';
+}
+
+function saveSlaveSetting(i) {
+  var s = setSlaves[i];
+  if (!s) return;
+  var body = 'action=save_mysql_settings&ip=' + encodeURIComponent(s.ip)
+    + '&timer=' + encodeURIComponent(document.getElementById('setS' + i).value)
+    + '&start=' + encodeURIComponent(document.getElementById('setP' + i).value);
+  fetch('syncData.jsp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: body
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    showBanner(esc(d.message || ''), d.ok ? 'ok' : 'err');
+    if (d.ok) setTimeout(loadStatus, 400);
+  })
+  .catch(function (e) { showBanner('Ошибка запроса: ' + esc(e), 'err'); });
+}
+
 /* ---------- события ---------- */
 document.getElementById('btnMyStart').onclick = function () { act('start_mysql'); };
 document.getElementById('btnMyStop').onclick = function () { act('stop_mysql'); };
 document.getElementById('btnMsStart').onclick = function () { act('start_mssql', 'all'); };
 document.getElementById('btnMsStop').onclick = function () { act('stop_mssql', 'all'); };
 document.getElementById('btnSrv').onclick = loadServers;
-document.getElementById('btnMsTest').onclick = function () { act('test_mssql'); };
+document.getElementById('btnMsTest').onclick = function () { act('test_mssql', document.getElementById('dupTable').value); };
 document.getElementById('btnCols').onclick = function () { act('check_columns', document.getElementById('dupTable').value); };
 document.getElementById('btnDups').onclick = function () { act('check_dups', document.getElementById('dupTable').value); };
 document.getElementById('btnCompare').onclick = openCompare;
 document.getElementById('cmpClose').onclick = closeCompare;
 document.getElementById('cmpOvl').onclick = closeCompare;
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCompare(); });
+document.getElementById('btnSettings').onclick = openSettings;
+document.getElementById('setClose').onclick = closeSettings;
+document.getElementById('setOvl').onclick = closeSettings;
+document.getElementById('btnClearLog').onclick = clearLog;
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeCompare(); closeSettings(); } });
 
 document.getElementById('cmpFilt').addEventListener('click', function (e) {
   var b = e.target.closest('button');
@@ -678,9 +987,11 @@ document.getElementById('logBox').addEventListener('click', function (e) {
 });
 
 setInterval(function () { if (!paused) loadLog(); }, 2000);
+setInterval(function () { if (!paused) loadProgress(); }, 2000);
 setInterval(function () { if (!paused) loadStatus(); }, 5000);
 loadStatus();
 loadLog();
+loadProgress();
 loadServers();
 </script>
 </body>

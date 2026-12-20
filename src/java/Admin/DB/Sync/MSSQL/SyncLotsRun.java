@@ -40,10 +40,12 @@ public class SyncLotsRun implements Runnable {
         if (!lot.GetWork()){
            try {
                lot.setWork(true);
+               Admin.DB.Sync.SyncProgress.start(Admin.DB.Sync.SyncLogHub.MSSQL, Table, "проверка состояния");
                HashMap CurrentTable=lot.getTablesSyncOptions(Table);
                   log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString());
 
                log_text("End "+Table+"   "+ServerDate.get());
+               Admin.DB.Sync.SyncProgress.done(Admin.DB.Sync.SyncLogHub.MSSQL, Table);
                Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(),"Синхронизация таблицы "+Table, StringUtils.join(log, "\n"));
            } catch (SQLException ex) {
                releaseAfterError(lot, ex);
@@ -78,6 +80,7 @@ public class SyncLotsRun implements Runnable {
     */
    private void releaseAfterError(SyncLots lot, Exception ex){
        log_text("ОШИБКА синхронизации "+Table+": "+ex.toString());
+       Admin.DB.Sync.SyncProgress.error(Admin.DB.Sync.SyncLogHub.MSSQL, Table, ex.toString());
        Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex);
        try {
            lot.setWork(false);
@@ -90,6 +93,13 @@ public class SyncLotsRun implements Runnable {
        } catch (Exception ex2) {
            Logger.getLogger(SyncLotsRun.class.getName()).log(Level.SEVERE, null, ex2);
        }
+   }
+
+   /** Запись уровня "ошибка" в живой лог (консоль и журнал сохранены). */
+   private void log_error(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       Admin.DB.Sync.SyncLogHub.logError(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
    }
 
 }

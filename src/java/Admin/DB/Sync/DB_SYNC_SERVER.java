@@ -76,6 +76,7 @@ public class DB_SYNC_SERVER implements Runnable{
 log= new ArrayList();
 long start=System.currentTimeMillis();
 log_text("Запущена сихронизация IP "+ SlaveServer.get("IP").toString());
+SyncProgress.start(SyncLogHub.MYSQL, "репликация", "запуск для "+SlaveServer.get("IP").toString());
 db.setServerWorkStatus(ControlServer, SlaveServer, true);
 ArrayList TableNames = null;
 
@@ -88,6 +89,7 @@ try {
 if (TableNames==null){
     log_text("ОШИБКА: не удалось получить список таблиц сервера "+SlaveServer.get("IP").toString()+" - цикл синхронизации прерван");
     db.setServerWorkStatus(ControlServer, SlaveServer, false);
+    SyncProgress.error(SyncLogHub.MYSQL, "репликация", "не удалось получить список таблиц сервера "+SlaveServer.get("IP").toString());
     return;
 }
 log_text("Список таблиц сервера");
@@ -97,11 +99,17 @@ log.addAll(TableNames);
 //*********************************************************************************************
 //Запускаем цикл по всем имеющимся таблицам
 //**************************************************************************************
+int totalTables=TableSyncData.size();
+int tableIndex=0;
 while (it.hasNext()){
     HashMap CurrentTable= (HashMap)it.next();
     String TableName=CurrentTable.get("Table_Name").toString();
+    tableIndex++;
+    // общий прогресс репликации: по списку таблиц; и текущая таблица отдельно
+    SyncProgress.set(SyncLogHub.MYSQL, "репликация", totalTables>0?(tableIndex-1)*100/totalTables:0,
+            "таблица "+TableName+" ("+String.valueOf(tableIndex)+"/"+String.valueOf(totalTables)+")");
+    SyncProgress.set(SyncLogHub.MYSQL, TableName, 3, "проверка статуса синхронизации");
     log_text("Проверка статуса синхронизации таблицы ["+TableName+"]");
-    
     boolean isTableExist=false;
     if (TableNames.contains(TableName)){
         isTableExist=true;
@@ -167,6 +175,7 @@ while (it.hasNext()){
             //******************************************************************************************************************
             //Запускаем синхронизацию в зависимости от установленного типа
             //******************************************************************************************************************
+            SyncProgress.set(SyncLogHub.MYSQL, TableName, 10, "синхронизация "+CurrentTable.get("SyncType").toString());
             switch (CurrentTable.get("SyncType").toString()){
                 case ("FULL"):
                     temp_log=db.makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
@@ -196,13 +205,14 @@ while (it.hasNext()){
                  case ("RecordIndex"):
                     temp_log=db.makeRecordIndex(MainServer, ControlServer, SlaveServer, CurrentTable, TableName,1000);
                     log.addAll(temp_log);
-                    break;   
-        
+                    break;
             }
-            
+            SyncProgress.done(SyncLogHub.MYSQL, TableName);
+
         }
         else{
             log_text("Таблица ["+TableName+"] Синхронизированна");
+            SyncProgress.done(SyncLogHub.MYSQL, TableName);
         }
     }
     else {
@@ -212,6 +222,7 @@ while (it.hasNext()){
 }
 db.setServerWorkStatus(ControlServer, SlaveServer, false);
 long stop=System.currentTimeMillis()-start;
+SyncProgress.done(SyncLogHub.MYSQL, "репликация");
 String server_status=db.getServerSyncStatusValue(ControlServer, SlaveServer);
 db.setServerSyncData(ControlServer, SlaveServer, server_status, String.valueOf(stop));
 Loging.DB_LOG(MainServer, ControlServer,"Синхронизация mySQL IP "+SlaveServer.get("IP").toString(), SplitString.ArrayToString(getLog(), "\n"));

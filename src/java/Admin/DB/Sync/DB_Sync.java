@@ -115,25 +115,30 @@ public class DB_Sync implements Runnable{
         ArrayList logT= new ArrayList();
         BDService db=new BDService("mySql");
         ArrayList Main_TablesNames=db.getTablesNames(MainServer);
+        int totalTables=Main_TablesNames.size();
+        int doneTables=0;
         Iterator it_main= Main_TablesNames.iterator();
  //******************************************************************************************
  //Выполняем проверку синхронизации всех таблиц
  //*****************************************************************************************
         log_text("Статус синхронизации таблиц");
-                while (it_main.hasNext()){    
+                while (it_main.hasNext()){
                      HashMap CurrentTable = new HashMap();
-                        CurrentTable=db.TestTable(it_main.next().toString(), SlaveServers, MainServer, ControlServer); 
+                        CurrentTable=db.TestTable(it_main.next().toString(), SlaveServers, MainServer, ControlServer);
                             if (CurrentTable.size()>0){
-                                    TableData.add(CurrentTable);   
+                                    TableData.add(CurrentTable);
                                     log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+
                                             CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+
                                             CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
                                     Table tt = new Table();
                                     tt.print_table(CurrentTable);
-                                    
+
                                 }
-                }    
-        
+                            doneTables++;
+                            SyncProgress.set(SyncLogHub.MYSQL, "проверка", totalTables>0?doneTables*55/totalTables:55,
+                                    "проверка таблиц ("+String.valueOf(doneTables)+"/"+String.valueOf(totalTables)+")");
+                }
+
         return logT;
     }
     
@@ -145,6 +150,7 @@ public class DB_Sync implements Runnable{
         TablesData = new ArrayList();
         try {
             log_text("Запущена проверка запуска синхронизации БД");
+            SyncProgress.start(SyncLogHub.MYSQL, "проверка", "определение серверов");
             BDService db = new BDService("mySql");
             ArrayList Servers_; 
             Servers_=Servers.listServers("mySql");
@@ -209,6 +215,7 @@ log_text("Проверка наличия таблиц на сервере");
  //Проверяем статус серверов
  //*****************************************************************************************
  log_text("Статус серверов синхронизации");
+ SyncProgress.set(SyncLogHub.MYSQL, "проверка", 70, "статус серверов синхронизации");
  Iterator it_sl1=SlaveServer.iterator();
  SlaveServersOptions= new ArrayList();
  while (it_sl1.hasNext()){
@@ -216,7 +223,8 @@ log_text("Проверка наличия таблиц на сервере");
      HashMap sync_options=db.getServerTimer(server, ControlServer);
      SlaveServersOptions.add(sync_options);
     log_text("Сервер  "+server.get("Name").toString()+" Синхронизация "+sync_options.get("Sync").toString()+" Таймер синхронизации "+sync_options.get("Sync_Timer").toString()+" Время начала синхронизации "+sync_options.get("Start_Time").toString()); 
-    if (RunSync){ 
+    if (RunSync){
+       SyncProgress.set(SyncLogHub.MYSQL, "проверка", 85, "запуск таймеров репликации");
        if (server.get("IP").toString().equals("D-0215")){
         DB_SYNC_SERVER_Timer server_start_timer= new DB_SYNC_SERVER_Timer ();
         server_start_timer.RunTimer(MainServer, ControlServer, server, TablesData, sync_options);
@@ -224,12 +232,15 @@ log_text("Проверка наличия таблиц на сервере");
     }
      //break;
  }
+ SyncProgress.done(SyncLogHub.MYSQL, "проверка");
  Loging.DB_LOG(MainServer, ControlServer,"Проверка статуса синхронизации", SplitString.ArrayToString(getLog(), "\n"));
- 
+
         } catch (SQLException ex) {
             log_text(ex.toString());
+            SyncProgress.error(SyncLogHub.MYSQL, "проверка", ex.toString());
             Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
         } catch (ParseException | InterruptedException ex) {
+            SyncProgress.error(SyncLogHub.MYSQL, "проверка", ex.toString());
             Logger.getLogger(DB_Sync.class.getName()).log(Level.SEVERE, null, ex);
         }
     }

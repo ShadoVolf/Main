@@ -59,10 +59,12 @@ public class LotsRKSyncRun implements Runnable {
         if (!lot.GetWork()){
             try {
                 lot.setWork(true);
+                Admin.DB.Sync.SyncProgress.start(Admin.DB.Sync.SyncLogHub.MSSQL, Table, "проверка состояния");
                 log_text("Проверка состояния синхронизации таблицы ");
                 HashMap currentTable=lot.getTablesSyncOptions(Table);
                 log_text("Статус синхронизации "+currentTable.get("Sync_Status"));
                         log_text("Получение данных таблиц и их обьединение");
+                        Admin.DB.Sync.SyncProgress.set(Admin.DB.Sync.SyncLogHub.MSSQL, Table, 10, "чтение и слияние данных");
                         HashMap Data=lot.JoinData(lot.getDataSQL(), lot.getDataRQ());
                         log.addAll((ArrayList)Data.get("LOG"));
                         ArrayList d=(ArrayList)Data.get("SQL");
@@ -80,6 +82,7 @@ public class LotsRKSyncRun implements Runnable {
                         log_text("Добавление строк в таблицу MSSQL строк "+rq.size());
                         lot.writeMSSQL(rq);
                         log_text("Освобождение таблицы");
+                        Admin.DB.Sync.SyncProgress.set(Admin.DB.Sync.SyncLogHub.MSSQL, Table, 98, "обновление статуса");
                         long stop=System.currentTimeMillis()-start;
                         log_text("Завершена синхронизация "+Table+"  Время выполнения  "+String.valueOf(stop)+"   "+ServerDate.getDB_STR());
                         currentTable.put("Duration", String.valueOf(stop));
@@ -91,6 +94,7 @@ public class LotsRKSyncRun implements Runnable {
                         usl.put("Name", Table);
                         st.UpdatePR(usl, currentTable,"control");
                         Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Синхронизация таблицы "+Table, StringUtils.join(log, "\n"));
+                        Admin.DB.Sync.SyncProgress.done(Admin.DB.Sync.SyncLogHub.MSSQL, Table);
             } catch (SQLException ex) {
                 releaseAfterError(lot, ex);
             } catch (Exception ex) {
@@ -121,6 +125,7 @@ public class LotsRKSyncRun implements Runnable {
      */
     private void releaseAfterError(SyncLots lot, Exception ex){
         log_error("ОШИБКА синхронизации "+Table+": "+ex.toString());
+        Admin.DB.Sync.SyncProgress.error(Admin.DB.Sync.SyncLogHub.MSSQL, Table, ex.toString());
         Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
         try {
             lot.setWork(false);

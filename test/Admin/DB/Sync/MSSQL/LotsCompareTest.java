@@ -160,4 +160,24 @@ public class LotsCompareTest {
         assertEquals("пустые данные - нули", 0, ((Integer) sum.get("mysql_total")).intValue());
         assertEquals("строк нет", 0, ((ArrayList) res.get("rows")).size());
     }
+
+    @Test
+    public void testProblemRowsFirst() {
+        // при усечении длинной выборки проблемные строки (diff / нет копии)
+        // не должны пропасть - они идут первыми, совпадения - в конце
+        ArrayList my = new ArrayList();
+        my.add(myRow("20", "L100", "", "1,2", "31"));  // соответствует
+        my.add(myRow("21", "L100", "", "1,2", "0"));   // отсутствует в MSSQL
+        my.add(myRow("22", "L200", "", "3", "44"));    // отличается (извещение)
+        ArrayList rq = new ArrayList();
+        rq.add(rqRow("20", "L100", "2,1", "31"));
+        rq.add(rqRow("22", "L200", "3", "99"));
+        rq.add(rqRow("23", "L300", "5", "0"));         // отсутствует в mySQL
+        HashMap res = compare(my, rq);
+        ArrayList rows = (ArrayList) res.get("rows");
+        assertEquals("порядок категорий: diff первым", "diff", ((HashMap) rows.get(0)).get("status"));
+        assertEquals("затем только в mySQL (нет в MSSQL)", "only_mysql", ((HashMap) rows.get(1)).get("status"));
+        assertEquals("затем только в MSSQL", "only_mssql", ((HashMap) rows.get(2)).get("status"));
+        assertEquals("совпадения в конце", "match", ((HashMap) rows.get(3)).get("status"));
+    }
 }

@@ -145,4 +145,17 @@ public class SyncLogHub {
             }
         }
     }
+
+    /**
+     * Полная очистка живого лога обоих каналов (кнопка «Очистить» в sync.jsp).
+     * Идентификаторы записей не сбрасываются - клиент, запрашивающий записи
+     * после последнего полученного ID, не увидит старых данных. Постоянные
+     * журналы db_sync_log / db_mssql_sync_log в БД не затрагиваются.
+     */
+    public static void clearAll() {
+        synchronized (LOCK) {
+            MYSQL_LOG.clear();
+            MSSQL_LOG.clear();
+        }
+    }
 }
