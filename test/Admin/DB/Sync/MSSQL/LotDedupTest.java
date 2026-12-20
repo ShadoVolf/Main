@@ -123,15 +123,69 @@ public class LotDedupTest {
     }
 
     @Test
-    public void testDuplicatesWithRealNoticesAllKept() {
+    public void testDuplicatesWithNoticesKeepOne() {
         ArrayList data = new ArrayList();
-        // обе строки с реальными (разными) кодами извещения - обе остаются
-        // (прежняя семантика: без извещения удаляется нулевая, реальные не трогаем)
+        // обе строки с реальными (разными) кодами извещения - остается ОДНА:
+        // строка с извещением с большим ID (последняя добавленная в БД)
         data.add(myRow("30", "L400", "1,2", "31"));
         data.add(myRow("31", "L400", "2,1", "32"));
         HashMap res = LotDedup.clearDataFraimMySQL(data);
         ArrayList kept = (ArrayList) res.get("Data");
-        assertEquals("обе строки с реальными извещениями остаются", 2, kept.size());
+        ArrayList deleted = (ArrayList) res.get("Delete");
+        assertEquals("в группе дубликатов остается одна строка", 1, kept.size());
+        assertEquals("осталась строка с извещением с большим ID", "31", ((HashMap) kept.get(0)).get("ID"));
+        assertEquals("вторая строка удалена как дубликат", 1, deleted.size());
+    }
+
+    @Test
+    public void testDuplicateKeepNoticeEvenIfSmallerId() {
+        ArrayList data = new ArrayList();
+        // строка с извещением имеет МЕНЬШИЙ ID - все равно остается она
+        data.add(myRow("205", "L410", "5,6", "0"));
+        data.add(myRow("209", "L410", "6,5", "77"));
+        HashMap res = LotDedup.clearDataFraimMySQL(data);
+        ArrayList kept = (ArrayList) res.get("Data");
+        assertEquals("остается 1 строка", 1, kept.size());
+        assertEquals("приоритет у строки с извещением, а не с большим ID", "209", ((HashMap) kept.get(0)).get("ID"));
+    }
+
+    @Test
+    public void testDuplicatesWithoutNoticeKeepLargestId() {
+        ArrayList data = new ArrayList();
+        // извещения нет ни у одной строки группы - остается последняя
+        // добавленная в БД (с большим ID)
+        data.add(myRow("105", "L420", "1,2,3", "0"));
+        data.add(myRow("102", "L420", "3,2,1", "0"));
+        data.add(myRow("110", "L420", "1,2,3", "0"));
+        HashMap res = LotDedup.clearDataFraimMySQL(data);
+        ArrayList kept = (ArrayList) res.get("Data");
+        ArrayList deleted = (ArrayList) res.get("Delete");
+        assertEquals("остается одна строка", 1, kept.size());
+        assertEquals("осталась строка с большим ID", "110", ((HashMap) kept.get(0)).get("ID"));
+        assertEquals("удалены два дубликата", 2, deleted.size());
+    }
+
+    @Test
+    public void testLargestIdComparedNumerically() {
+        ArrayList data = new ArrayList();
+        // "10" больше "9" числово, хотя лексически меньше
+        data.add(myRow("9", "L430", "1,2", "0"));
+        data.add(myRow("10", "L430", "2,1", "0"));
+        HashMap res = LotDedup.clearDataFraimMySQL(data);
+        ArrayList kept = (ArrayList) res.get("Data");
+        assertEquals("ID сравниваются как числа", "10", ((HashMap) kept.get(0)).get("ID"));
+    }
+
+    @Test
+    public void testDeleteClassification() {
+        ArrayList data = new ArrayList();
+        data.add(myRow("1", "0", "1,2", "0"));        // мусор: нет кода партии
+        data.add(myRow("2", "L100", "1,2", "44"));    // остается
+        data.add(myRow("3", "L100", "2,1", "0"));     // дубликат
+        HashMap res = LotDedup.clearDataFraimMySQL(data);
+        assertEquals("мусорных строк 1", 1, ((ArrayList) res.get("DeleteJunk")).size());
+        assertEquals("дубликатов 1", 1, ((ArrayList) res.get("DeleteDups")).size());
+        assertEquals("удалено всего 2", 2, ((ArrayList) res.get("Delete")).size());
     }
 
     @Test

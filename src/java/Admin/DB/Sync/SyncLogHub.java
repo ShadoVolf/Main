@@ -36,6 +36,14 @@ public class SyncLogHub {
     /** Канал синхронизации MSSQL -> mySQL / mySQL <-> MSSQL */
     public static final String MSSQL = "mssql";
 
+    /* Уровни записей живого лога (отображаются на странице sync.jsp) */
+    /** Обычная запись */
+    public static final String INFO = "info";
+    /** Предупреждение (например, удаление дубликатов) */
+    public static final String WARN = "warn";
+    /** Ошибка (удаление строки без кода партии, сбой записи в БД) */
+    public static final String ERROR = "error";
+
     /** Максимум записей в буфере одного канала */
     private static final int RING_SIZE = 2000;
 
@@ -45,12 +53,23 @@ public class SyncLogHub {
     private static final ArrayList<HashMap> MSSQL_LOG = new ArrayList<HashMap>();
 
     /**
-     * Записывает сообщение в живой лог (каналы mysql/mssql).
+     * Записывает сообщение в живой лог (каналы mysql/mssql), уровень INFO.
      * @param Channel - канал (SyncLogHub.MYSQL / SyncLogHub.MSSQL)
      * @param Message - текст сообщения
      * @return ID записи (монотонно возрастает)
      */
     public static long log(String Channel, String Message) {
+        return log(Channel, Message, INFO);
+    }
+
+    /**
+     * Записывает сообщение с явным уровнем (INFO/WARN/ERROR).
+     * @param Channel - канал (SyncLogHub.MYSQL / SyncLogHub.MSSQL)
+     * @param Message - текст сообщения
+     * @param Level - уровень записи (SyncLogHub.INFO / WARN / ERROR)
+     * @return ID записи (монотонно возрастает)
+     */
+    public static long log(String Channel, String Message, String Level) {
         HashMap rec = new HashMap();
         long id;
         synchronized (LOCK) {
@@ -58,6 +77,7 @@ public class SyncLogHub {
             rec.put("id", id);
             rec.put("time", ServerDate.getDB_STR());
             rec.put("log", Message == null ? "" : Message);
+            rec.put("level", Level == null ? INFO : Level);
             if (MSSQL.equals(Channel)) {
                 MSSQL_LOG.add(rec);
                 trim(MSSQL_LOG);
@@ -67,6 +87,16 @@ public class SyncLogHub {
             }
         }
         return id;
+    }
+
+    /** Запись уровня "предупреждение" (удаление дубликатов и т.п.). */
+    public static long logWarn(String Channel, String Message) {
+        return log(Channel, Message, WARN);
+    }
+
+    /** Запись уровня "ошибка" (строки без кода партии, сбои записи в БД). */
+    public static long logError(String Channel, String Message) {
+        return log(Channel, Message, ERROR);
     }
 
     /** Удобная обертка: лог + печать в консоль (одним вызовом из модулей). */

@@ -120,11 +120,42 @@
   .lrow .msg { flex:1; min-width:0; }
   .lrow .msg .txt { color:#e2e8f0; }
   .lrow .msg .txt.error { color:#fca5a5; }
+  .lrow .msg .txt.warn { color:#fcd34d; }
+  .lvl { flex:none; padding:1px 7px; border-radius:6px; font-size:9px; font-weight:700; margin-top:2px; }
+  .lvl.err { background:#7f1d1d; color:#fecaca; }
+  .lvl.wrn { background:#78350f; color:#fcd34d; }
   .det { display:none; margin-top:5px; background:#0f172a; border:1px solid #22304d; border-radius:8px; padding:8px 10px; white-space:pre-wrap; word-break:break-word; color:#94a3b8; font-size:11.5px; max-height:220px; overflow:auto; }
   .det.open { display:block; }
   .detlink { background:none; border:none; color:#64748b; font-size:10.5px; cursor:pointer; padding:0; font-family:inherit; text-decoration:underline; }
   .detlink:hover { color:#7dd3fc; }
   .nolog { padding:22px; text-align:center; color:#64748b; font-style:italic; }
+
+  /* модальное окно сравнительной таблицы mySQL <-> MSSQL */
+  .ovl { display:none; position:fixed; inset:0; background:rgba(2,6,23,.72); z-index:50; }
+  .ovl.open { display:block; }
+  .cmp { position:fixed; top:4vh; left:50%; transform:translateX(-50%); width:min(1240px, 94vw); max-height:92vh;
+         background:#1e293b; border:1px solid #334155; border-radius:14px; z-index:51; display:none; flex-direction:column; }
+  .cmp.open { display:flex; }
+  .cmp .cmphead { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:14px 18px; border-bottom:1px solid #334155; }
+  .cmp .cmphead h2 { font-size:15px; margin:0; color:#fff; }
+  .cmp .cmphead .cls { margin-left:auto; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; padding:10px 18px 0; }
+  .chip { background:#0f172a; border:1px solid #334155; border-radius:9px; padding:6px 12px; font-size:11.5px; color:#94a3b8; }
+  .chip b { color:#fff; font-size:13px; margin-right:5px; }
+  .chip.ok b { color:#4ade80; } .chip.df b { color:#fcd34d; }
+  .chip.om b { color:#f87171; } .chip.os b { color:#7dd3fc; }
+  .cmpfilt { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 18px; }
+  .cmpbody { overflow:auto; margin:0 18px 16px; border:1px solid #22304d; border-radius:10px; }
+  .cmpbody table { font-size:11.5px; }
+  .cmpbody th { position:sticky; top:0; background:#0f172a; z-index:1; }
+  .cmpbody td { white-space:nowrap; max-width:340px; overflow:hidden; text-overflow:ellipsis; }
+  .cmpbody td.wrap { white-space:normal; word-break:break-word; max-width:420px; }
+  .st.m { background:#14532d; color:#4ade80; }
+  .st.d { background:#78350f; color:#fcd34d; }
+  .st.om { background:#7f1d1d; color:#fca5a5; }
+  .st.os { background:#1e3a8a; color:#93c5fd; }
+  .cmpnote { padding:0 18px 14px; font-size:11px; color:#64748b; }
+  .cmplbl { font-size:11px; color:#94a3b8; padding:6px 8px; background:#0f172a; border-radius:8px; font-weight:700; }
 
   @media (max-width: 900px) {
     .cols { grid-template-columns: 1fr; }
@@ -189,6 +220,10 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         Скан дубликатов
       </button>
+      <button class="btn ghost" type="button" id="btnCompare" title="Сравнительная таблица mySQL <-> MSSQL (LotCode + ID + Lot + Numbers) с отметками соответствия - для ручного контроля">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="8" height="16" rx="2"/><rect x="14" y="4" width="8" height="16" rx="2"/><path d="M10 12h4"/></svg>
+        Сравнить с MSSQL
+      </button>
       <select id="dupTable" class="sel" title="Таблица для диагностики MSSQL">
         <option value="LotRK">LotRK</option>
         <option value="Извещение">Извещение</option>
@@ -235,6 +270,39 @@
   </div>
 </div>
 
+<!-- Сравнительная таблица mySQL <-> MSSQL (ручной контроль) -->
+<div class="ovl" id="cmpOvl"></div>
+<div class="cmp" id="cmpBox" role="dialog" aria-modal="true">
+  <div class="cmphead">
+    <h2>Сравнение таблицы <span class="mono" style="color:#7dd3fc">LotRK</span> с копией в MSSQL</h2>
+    <span class="cmplbl" id="cmpTime"></span>
+    <button class="btn sm ghost cls" type="button" id="cmpClose">✕ Закрыть</button>
+  </div>
+  <div class="chips" id="cmpChips"></div>
+  <div class="cmpfilt">
+    <div class="filt" id="cmpFilt">
+      <button type="button" class="active" data-f="all">Все</button>
+      <button type="button" data-f="match">Соответствуют</button>
+      <button type="button" data-f="diff">Отличаются</button>
+      <button type="button" data-f="only_mysql">Нет в MSSQL</button>
+      <button type="button" data-f="only_mssql">Нет в mySQL</button>
+    </div>
+    <span class="cnt" id="cmpCnt"></span>
+  </div>
+  <div class="cmpbody">
+    <table>
+      <thead><tr>
+        <th>Отметка</th>
+        <th>ID (mySQL)</th><th>LotCode</th><th>Lot</th><th>Numbers (mySQL)</th>
+        <th>Код (MSSQL)</th><th>LotCode MSSQL</th><th>Извещение MSSQL</th><th>Номера MSSQL</th>
+        <th>Отличия</th>
+      </tr></thead>
+      <tbody id="cmpBody"><tr><td colspan="10" class="empty">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="cmpnote" id="cmpNote">Сравнение по первичному ключу (ID ↔ Код); набор номеров — без учёта порядка и повторов. Отметка «отличается» содержит перечень несовпадающих полей.</div>
+</div>
+
 <script>
 var ADMIN = <%= syncAdmin %>;
 var paused = false;
@@ -272,11 +340,16 @@ function renderLog() {
   var h = '';
   for (var i = 0; i < ids.length; i++) {
     var e = entries[ids[i]];
-    var isErr = /ошибк|ошибка|сбой|fail/i.test(e.log);
+    // уровень записи: из живого лога (SyncLogHub), для журналов БД - по тексту
+    var lvl = e.level || (/ошибк|ошибка|сбой|fail/i.test(e.log) ? 'error' : (/прежд|вниман/i.test(e.log) ? 'warn' : 'info'));
+    var lvlCls = lvl === 'error' ? ' error' : (lvl === 'warn' ? ' warn' : '');
+    var lvlBadge = lvl === 'error' ? '<span class="lvl err">ошибка</span>'
+                 : (lvl === 'warn' ? '<span class="lvl wrn">внимание</span>' : '');
     h += '<div class="lrow" data-id="' + e.src + ids[i] + '">'
        + '<span class="tm">' + esc(e.time) + '</span>'
        + '<span class="src ' + (e.src === 'my' ? 'my' : 'ms') + '">' + (e.src === 'my' ? 'mySQL' : 'MSSQL') + (e.live ? ' · live' : '') + '</span>'
-       + '<div class="msg"><div class="txt' + (isErr ? ' error' : '') + '">' + esc(e.log) + '</div>'
+       + lvlBadge
+       + '<div class="msg"><div class="txt' + lvlCls + '">' + esc(e.log) + '</div>'
        + (e.detail ? '<button type="button" class="detlink" data-t="' + e.src + ids[i] + '">подробности</button><div class="det" id="d' + e.src + ids[i] + '">' + esc(e.detail) + '</div>' : '')
        + '</div></div>';
   }
@@ -293,7 +366,7 @@ function mergeLog(src, list, prefix) {
     if (pre === 'L') { if (id > lastLive[src]) lastLive[src] = id; }
     else if (id > lastId[src]) lastId[src] = id;
     if (entries[key]) continue;
-    entries[key] = { src: src, time: r.time, log: r.log, detail: r.detail || '', live: pre === 'L' };
+    entries[key] = { src: src, time: r.time, log: r.log, detail: r.detail || '', live: pre === 'L', level: r.level || '' };
     order.push(key);
     fresh++;
   }
@@ -476,6 +549,90 @@ function act(action, table) {
   });
 }
 
+/* ---------- сравнительная таблица mySQL <-> MSSQL ---------- */
+var cmpData = null;      // ответ syncData.jsp?mode=compare
+var cmpFilter = 'all';
+
+function cmpStatusBadge(st) {
+  if (st === 'match') return stBadge('m', 'соответствует');
+  if (st === 'diff') return stBadge('d', 'отличается');
+  if (st === 'only_mysql') return stBadge('om', 'нет в MSSQL');
+  return stBadge('os', 'нет в mySQL');
+}
+
+function renderCompare() {
+  if (!cmpData) return;
+  var s = cmpData.summary || {};
+  document.getElementById('cmpChips').innerHTML =
+    '<span class="chip"><b>' + (s.mysql_total || 0) + '</b>строк mySQL</span>'
+    + '<span class="chip"><b>' + (s.mssql_total || 0) + '</b>строк MSSQL</span>'
+    + '<span class="chip ok"><b>' + (s.match || 0) + '</b>соответствуют</span>'
+    + '<span class="chip df"><b>' + (s.diff || 0) + '</b>отличаются</span>'
+    + '<span class="chip om"><b>' + (s.only_mysql || 0) + '</b>нет в MSSQL</span>'
+    + '<span class="chip os"><b>' + (s.only_mssql || 0) + '</b>нет в mySQL</span>';
+  var rows = (cmpData.rows || []).filter(function (r) { return cmpFilter === 'all' || r.status === cmpFilter; });
+  document.getElementById('cmpCnt').textContent = 'показано: ' + rows.length;
+  var h = '';
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    h += '<tr>'
+      + '<td>' + cmpStatusBadge(r.status) + '</td>'
+      + '<td class="mono">' + esc(r.id) + '</td>'
+      + '<td class="mono">' + esc(r.lotcode) + '</td>'
+      + '<td>' + esc(r.lot) + '</td>'
+      + '<td class="mono">' + esc(r.numbers) + '</td>'
+      + '<td class="mono">' + esc(r.mscode) + '</td>'
+      + '<td class="mono">' + esc(r.mslotcode) + '</td>'
+      + '<td class="mono">' + esc(r.mslot) + '</td>'
+      + '<td class="mono">' + esc(r.msnumbers) + '</td>'
+      + '<td class="wrap">' + esc(r.diff) + '</td>'
+      + '</tr>';
+  }
+  document.getElementById('cmpBody').innerHTML =
+    h || '<tr><td colspan="10" class="empty">нет строк в выбранной категории</td></tr>';
+}
+
+function openCompare() {
+  var table = document.getElementById('dupTable').value;
+  if (table !== 'LotRK') {
+    showBanner('Сравнение по составу партии (LotCode + ID + Lot + Numbers) реализовано для таблицы LotRK. Выберите её в списке.', 'warn');
+    return;
+  }
+  var box = document.getElementById('cmpBox');
+  var ovl = document.getElementById('cmpOvl');
+  box.classList.add('open');
+  ovl.classList.add('open');
+  document.getElementById('cmpBody').innerHTML = '<tr><td colspan="10" class="empty">чтение таблиц mySQL и MSSQL (может занять до минуты)…</td></tr>';
+  document.getElementById('cmpChips').innerHTML = '';
+  document.getElementById('cmpTime').textContent = new Date().toLocaleTimeString('ru-RU');
+  cmpFilter = 'all';
+  var fb = document.getElementById('cmpFilt').querySelectorAll('button');
+  for (var i = 0; i < fb.length; i++) fb[i].className = fb[i].getAttribute('data-f') === 'all' ? 'active' : '';
+  fetch('syncData.jsp?mode=compare&table=LotRK', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d.error) {
+        document.getElementById('cmpBody').innerHTML = '<tr><td colspan="10" class="empty">' + esc(d.error) + '</td></tr>';
+        return;
+      }
+      cmpData = d;
+      if (d.truncated) {
+        document.getElementById('cmpNote').textContent = 'Показаны первые ' + d.shown + ' строк (из ' + (d.rows || []).length + '+, таблица усечена для страницы) - используйте фильтры по категориям.';
+      } else {
+        document.getElementById('cmpNote').textContent = 'Сравнение по первичному ключу (ID ↔ Код); набор номеров — без учёта порядка и повторов. Отметка «отличается» содержит перечень несовпадающих полей.';
+      }
+      renderCompare();
+    })
+    .catch(function (e) {
+      document.getElementById('cmpBody').innerHTML = '<tr><td colspan="10" class="empty">Ошибка запроса: ' + esc(e) + '</td></tr>';
+    });
+}
+
+function closeCompare() {
+  document.getElementById('cmpBox').classList.remove('open');
+  document.getElementById('cmpOvl').classList.remove('open');
+}
+
 /* ---------- события ---------- */
 document.getElementById('btnMyStart').onclick = function () { act('start_mysql'); };
 document.getElementById('btnMyStop').onclick = function () { act('stop_mysql'); };
@@ -485,6 +642,19 @@ document.getElementById('btnSrv').onclick = loadServers;
 document.getElementById('btnMsTest').onclick = function () { act('test_mssql'); };
 document.getElementById('btnCols').onclick = function () { act('check_columns', document.getElementById('dupTable').value); };
 document.getElementById('btnDups').onclick = function () { act('check_dups', document.getElementById('dupTable').value); };
+document.getElementById('btnCompare').onclick = openCompare;
+document.getElementById('cmpClose').onclick = closeCompare;
+document.getElementById('cmpOvl').onclick = closeCompare;
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCompare(); });
+
+document.getElementById('cmpFilt').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  cmpFilter = b.getAttribute('data-f');
+  var all = this.querySelectorAll('button');
+  for (var i = 0; i < all.length; i++) all[i].className = all[i] === b ? 'active' : '';
+  renderCompare();
+});
 
 document.getElementById('filt').addEventListener('click', function (e) {
   var b = e.target.closest('button');

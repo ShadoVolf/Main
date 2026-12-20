@@ -38,6 +38,18 @@ public class LotsRKSyncRun implements Runnable {
        System.out.println(mes);
        Admin.DB.Sync.SyncLogHub.log(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
    }
+   /** Запись уровня "предупреждение" в живой лог (консоль и журнал сохранены). */
+   public void log_warn(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       Admin.DB.Sync.SyncLogHub.logWarn(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
+   }
+   /** Запись уровня "ошибка" в живой лог (консоль и журнал сохранены). */
+   public void log_error(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       Admin.DB.Sync.SyncLogHub.logError(Admin.DB.Sync.SyncLogHub.MSSQL, mes);
+   }
     @Override
     public void run() {
         SyncLots lot=new SyncLots(Table,"mySql","MSSql",false);
@@ -108,7 +120,7 @@ public class LotsRKSyncRun implements Runnable {
      * @param ex - исключение
      */
     private void releaseAfterError(SyncLots lot, Exception ex){
-        log_text("ОШИБКА синхронизации "+Table+": "+ex.toString());
+        log_error("ОШИБКА синхронизации "+Table+": "+ex.toString());
         Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
         try {
             lot.setWork(false);

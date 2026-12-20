@@ -38,6 +38,13 @@
                              синхронизация. Удаление выполняет сама
                              синхронизация LotsRK. Параметр table (LotRK и др.).
 
+  GET mode=compare        - сравнительная таблица mySQL <-> MSSQL для ручного
+                             контроля (LotRK): для каждой строки (ID + LotCode
+                             + Lot + Numbers) ищется копия в MSSQL и
+                             отмечается состояние: соответствует / отличается
+                             (с перечнем отличий) / отсутствует в MSSQL /
+                             отсутствует в mySQL (LotsCompare.compare).
+
   Каждое действие пишет запись в соответствующий журнал (Loging.DB_LOG /
   Loging.MS_DB_LOG) и в живой лог (SyncLogHub) с именем пользователя.
   ============================================================================
@@ -51,6 +58,7 @@
 <%@page import="Admin.DB.Sync.SyncLogHub"%>
 <%@page import="Admin.DB.Sync.MSSQL.SyncLotTimer"%>
 <%@page import="Admin.DB.Sync.MSSQL.SyncLots"%>
+<%@page import="Admin.DB.Sync.MSSQL.LotsCompare"%>
 <%@page import="Admin.DB.Sync.MSSQL.MSSQLStateCheck"%>
 <%@page import="servlets.service.Loging"%>
 <%@page import="java.util.HashMap"%>
@@ -127,16 +135,73 @@
             for (int i = 0; i < recs.size(); i++) {
                 HashMap r = (HashMap) recs.get(i);
                 if (i > 0) j.append(",");
+                String level = nv(r.get("level"));
+                if (level.length() == 0) level = "info";
                 j.append("{\"id\":").append(((Long) r.get("id")).longValue())
                   .append(",\"time\":\"").append(jesc(nv(r.get("time"))))
                   .append("\",\"log\":\"").append(jesc(nv(r.get("log"))))
+                  .append("\",\"level\":\"").append(jesc(level))
                   .append("\",\"detail\":\"\"}");
             }
         } catch (Exception e) {
             j.append("{\"id\":0,\"time\":\"\",\"log\":\"Ошибка чтения живого лога: ")
-             .append(jesc(e.toString())).append("\",\"detail\":\"\"}");
+             .append(jesc(e.toString())).append("\",\"level\":\"info\",\"detail\":\"\"}");
         }
         j.append("]");
+        return j.toString();
+    }
+
+    /* сравнительная таблица mySQL <-> MSSQL (ручной контроль, таблица LotRK) */
+    private static String compareLotsJson() {
+        StringBuilder j = new StringBuilder(65536);
+        try {
+            HashMap msNames = SyncLots.getTableNamesMap();
+            String msTable = (String) msNames.get("LotRK");
+            if (msTable == null) {
+                return "{\"error\":\"Таблица LotRK не найдена в карте соответствия\"}";
+            }
+            GetElementsArray my = new GetElementsArray("mySql", "LotRK");
+            GetElementsArray rq = new GetElementsArray("MSSql", msTable);
+            ArrayList myData = my.GetArray(null, null, 0, 0);
+            ArrayList rqData = rq.GetArray(null, null, 0, 0);
+            HashMap cmp = LotsCompare.compare(myData, rqData);
+            HashMap summary = (HashMap) cmp.get("summary");
+            ArrayList rows = (ArrayList) cmp.get("rows");
+
+            /* максимум строк в ответе - для страницы ручного контроля */
+            final int MAX_ROWS = 2000;
+            boolean truncated = rows.size() > MAX_ROWS;
+
+            j.append("{\"table\":\"LotRK\",\"summary\":{")
+              .append("\"mysql_total\":").append(summary.get("mysql_total"))
+              .append(",\"mssql_total\":").append(summary.get("mssql_total"))
+              .append(",\"match\":").append(summary.get("match"))
+              .append(",\"diff\":").append(summary.get("diff"))
+              .append(",\"only_mysql\":").append(summary.get("only_mysql"))
+              .append(",\"only_mssql\":").append(summary.get("only_mssql"))
+              .append("},\"truncated\":").append(truncated)
+              .append(",\"shown\":").append(Math.min(rows.size(), MAX_ROWS))
+              .append(",\"rows\":[");
+            int n = Math.min(rows.size(), MAX_ROWS);
+            for (int i = 0; i < n; i++) {
+                HashMap r = (HashMap) rows.get(i);
+                if (i > 0) j.append(",");
+                j.append("{\"id\":\"").append(jesc(nv(r.get("id"))))
+                  .append("\",\"lotcode\":\"").append(jesc(nv(r.get("lotcode"))))
+                  .append("\",\"lot\":\"").append(jesc(nv(r.get("lot"))))
+                  .append("\",\"numbers\":\"").append(jesc(nv(r.get("numbers"))))
+                  .append("\",\"mscode\":\"").append(jesc(nv(r.get("mscode"))))
+                  .append("\",\"mslotcode\":\"").append(jesc(nv(r.get("mslotcode"))))
+                  .append("\",\"mslot\":\"").append(jesc(nv(r.get("mslot"))))
+                  .append("\",\"msnumbers\":\"").append(jesc(nv(r.get("msnumbers"))))
+                  .append("\",\"status\":\"").append(jesc(nv(r.get("status"))))
+                  .append("\",\"diff\":\"").append(jesc(nv(r.get("diff"))))
+                  .append("\"}");
+            }
+            j.append("]}");
+        } catch (Exception e) {
+            return "{\"error\":\"Ошибка построения сравнительной таблицы: " + jesc(e.toString()) + "\"}";
+        }
         return j.toString();
     }
 %>
@@ -289,6 +354,18 @@
             }
             j.append("]}");
             out.print(j.toString());
+            return;
+        }
+
+        /* ---- сравнительная таблица mySQL <-> MSSQL (ручной контроль) ---- */
+        if (mode.equals("compare")) {
+            String table = nv(request.getParameter("table"));
+            if (table.length() == 0) table = "LotRK";
+            if (!table.equals("LotRK")) {
+                out.print("{\"error\":\"Сравнение по составу партии (LotCode + ID + Lot + Numbers) реализовано для таблицы LotRK\"}");
+                return;
+            }
+            out.print(compareLotsJson());
             return;
         }
 

@@ -25,6 +25,7 @@ import Admin.Servers.ServerDate;
 import Admin.Servers.Servers;
 import java.text.DecimalFormat;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import org.apache.commons.lang.StringUtils;
 import servlets.Options.NPK2ServerConstants;
 import servlets.service.Loging;
@@ -51,7 +52,7 @@ public class SyncLots {
         try {
             testControlServertables();
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("проверки таблиц контрольного сервера", ex);
         }
        
         TableFields=getTableFields();
@@ -73,7 +74,7 @@ public class SyncLots {
         try {
             testControlServertables();
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("проверки таблиц контрольного сервера", ex);
         }
         
          if (AutoFields){
@@ -129,6 +130,29 @@ public class SyncLots {
        log.add(mes);
        System.out.println(mes);
        SyncLogHub.log(SyncLogHub.MSSQL, mes);
+   }
+   /** Запись уровня "предупреждение" в живой лог (консоль и журнал сохранены). */
+   private void log_warn(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       SyncLogHub.logWarn(SyncLogHub.MSSQL, mes);
+   }
+   /** Запись уровня "ошибка" в живой лог (консоль и журнал сохранены). */
+   private void log_error(String mes){
+       log.add(mes);
+       System.out.println(mes);
+       SyncLogHub.logError(SyncLogHub.MSSQL, mes);
+   }
+   /** Максимум построчных записей лога удалений за один цикл (защита от затирания живого лога). */
+   private static final int LOG_DELETE_DETAIL_LIMIT = 100;
+
+   /**
+    * Единая обработка ошибки SQL: запись уровня "ошибка" в живой лог
+    * (обязательно для ЛЮБОЙ ошибки записи/чтения БД) + журнал JVM.
+    */
+   private void sqlError(String operation, SQLException ex){
+       log_error("ОШИБКА " + operation + ": " + ex.toString());
+       Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
    }
    public HashMap getMainServer(){
        return MainServer;
@@ -334,16 +358,16 @@ public class SyncLots {
       } catch (SQLException transEx) {
           try {
               base.rollback();
-              log_text("ОШИБКА - выполнен ROLLBACK, таблица "+TableName+" на сервере "+MainServer.get("IP").toString()+" не изменена");
+              log_error("ОШИБКА - выполнен ROLLBACK, таблица "+TableName+" на сервере "+MainServer.get("IP").toString()+" не изменена");
           } catch (SQLException ex2) {
-              Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex2);
+              sqlError("отката транзакции " + TableName, ex2);
           }
           throw transEx;
       } finally {
           try {
               base.setAutoCommit(oldAutoCommit);
           } catch (SQLException ex2) {
-              Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex2);
+              sqlError("восстановления autocommit после сбоя транзакции", ex2);
           }
           base.close();
       }
@@ -362,9 +386,10 @@ public class SyncLots {
    }  /**
    * Удаляем пустые записи и дубликаты из данных таблицы RQ (MSSQL).
    * Реализация вынесена в LotDedup (O(N), без утечек дублей, детерминированный
-   * результат) - см. docs/db_sync_changes.md. Семантика прежняя:
-   * мусорные строки (пустой код партии/номера) и дубликаты без кода извещения
-   * попадают в список удаления.
+   * результат) - см. docs/db_sync_changes.md. Правила: мусорные строки (без
+   * кода партии/номеров) и дубликаты "код партии + одинаковые номера"
+   * попадают в список удаления; в группе дубликатов остаётся строка
+   * с извещением, а без него - последняя добавленная (больший ID).
    * @param Data - данные MSSQL (строки с полями Код, КодПартииЗаказаRQ, НомераИзделий)
    * @param type - тип источника (совместимость со старой сигнатурой, не используется)
    * @return HashMap: "Data" - оставшиеся строки, "Delete" - строки на удаление
@@ -380,6 +405,92 @@ public class SyncLots {
    */
   public HashMap ClearDataFraim(ArrayList Data){
       return LotDedup.clearDataFraimMySQL(Data);
+  }
+  /**
+   * Описание удаляемой строки для лога: ID | список номеров / Lot (если есть)
+   * и Номенклатура - по нему оператор находит строку при ручном контроле.
+   */
+  private String rowDesc(HashMap row, String idField, String numField,
+          String noticeField, String lotNameField, String nomeklField){
+      String id = row.get(idField) == null ? "" : row.get(idField).toString().trim();
+      String nums = row.get(numField) == null ? "" : row.get(numField).toString().trim();
+      String lot = "";
+      if (lotNameField != null && row.get(lotNameField) != null){
+          lot = row.get(lotNameField).toString().trim();
+      }
+      if (lot.isEmpty() && noticeField != null && row.get(noticeField) != null){
+          String n = row.get(noticeField).toString().trim();
+          if (!n.isEmpty() && !"0".equals(n)){
+              lot = n;
+          }
+      }
+      String nomekl = (nomeklField != null && row.get(nomeklField) != null)
+              ? row.get(nomeklField).toString().trim() : "";
+      return "ID " + id + " | номера [" + nums + "]"
+              + (lot.isEmpty() ? "" : " | Lot " + lot)
+              + (nomekl.isEmpty() ? "" : " | Номенклатура " + nomekl);
+  }
+  /**
+   * Построчный лог удалений по результатам дедупликации с уровнями:
+   *  - строка БЕЗ кода партии (LotCode) - уровень "ошибка" (данные повреждены,
+   *    строка не имела партии и не должна была появиться);
+   *  - строка с пустым набором номеров - уровень "предупреждение";
+   *  - дубликаты (набор номеров / первичный ключ) - уровень "предупреждение".
+   * Подробные построчные записи ограничены LOG_DELETE_DETAIL_LIMIT на каждую
+   * категорию, итог всегда пишется полностью.
+   * @param clearRes - результат ClearDataFraim/ClearDataFraimRQ
+   * @param side     - имя стороны для лога ("mySQL"/"MSSQL")
+   * @param fields   - [0]=ключ, [1]=номера, [2]=извещение, [3]=имя лота (null для RQ), [4]=номенклатура (null для RQ)
+   */
+  private void logDeleteRows(HashMap clearRes, String side, String[] fields){
+      ArrayList junk = (ArrayList) clearRes.get("DeleteJunk");
+      ArrayList dups = (ArrayList) clearRes.get("DeleteDups");
+      LinkedHashMap reasons = (LinkedHashMap) clearRes.get("DeleteReasons");
+      if (junk == null || dups == null || reasons == null){
+          return;
+      }
+      int junkNoLot = 0, junkNoNums = 0, noLotLogged = 0, noNumsLogged = 0;
+      for (Object rec : junk){
+          HashMap row = (HashMap) rec;
+          String reason = (String) reasons.get(row);
+          String desc = rowDesc(row, fields[0], fields[1], fields[2], fields[3], fields[4]);
+          if (reason != null && reason.contains("отсутствует код партии")){
+              junkNoLot++;
+              if (noLotLogged < LOG_DELETE_DETAIL_LIMIT){
+                  log_error("ОШИБКА: удаляется строка " + side + " без кода партии (LotCode): " + desc);
+                  noLotLogged++;
+              }
+          } else {
+              junkNoNums++;
+              if (noNumsLogged < LOG_DELETE_DETAIL_LIMIT){
+                  log_warn("ПРЕДУПРЕЖДЕНИЕ: удаляется строка " + side + " с пустым набором номеров: " + desc);
+                  noNumsLogged++;
+              }
+          }
+      }
+      if (junkNoLot > noLotLogged){
+          log_error("ОШИБКА: строк " + side + " без кода партии (LotCode) всего "
+                  + String.valueOf(junkNoLot) + " - подробно записаны первые " + String.valueOf(noLotLogged));
+      }
+      if (junkNoNums > noNumsLogged){
+          log_warn("ПРЕДУПРЕЖДЕНИЕ: строк " + side + " с пустым набором номеров всего "
+                  + String.valueOf(junkNoNums) + " - подробно записаны первые " + String.valueOf(noNumsLogged));
+      }
+      int dupsLogged = 0;
+      for (Object rec : dups){
+          HashMap row = (HashMap) rec;
+          String reason = (String) reasons.get(row);
+          if (dupsLogged < LOG_DELETE_DETAIL_LIMIT){
+              log_warn("ПРЕДУПРЕЖДЕНИЕ: удаляется дубликат " + side
+                      + (reason != null ? " - " + reason : "") + ": "
+                      + rowDesc(row, fields[0], fields[1], fields[2], fields[3], fields[4]));
+              dupsLogged++;
+          }
+      }
+      if (dups.size() > dupsLogged){
+          log_warn("ПРЕДУПРЕЖДЕНИЕ: дубликатов " + side + " всего "
+                  + String.valueOf(dups.size()) + " - подробно записаны первые " + String.valueOf(dupsLogged));
+      }
   }
   /**
    * 
@@ -413,11 +524,21 @@ public class SyncLots {
       log_text("Поиск новых и обновленных строк для сервера mySQL" + ServerDate.getDB_STR());
       log_text("Проверка дубликатов для сервера mySQL" + ServerDate.getDB_STR());
       HashMap clearDat = ClearDataFraim(Sql_data);      ArrayList delRows  = (ArrayList)clearDat.get("Delete");
-      log_text("Дублированно "+String.valueOf(delRows.size())+"  строк " + ServerDate.getDB_STR());
+      // ПОСТРОЧНЫЙ лог удалений: без кода партии - уровень "ошибка",
+      // дубликаты (LotCode + одинаковые номера) - уровень "предупреждение"
+      logDeleteRows(clearDat, "mySQL",
+              new String[]{"ID", "Numbers", "Извещение", "Lot", "Nomeklature"});
+      log_text("К удалению из mySQL: "+String.valueOf(delRows.size())+"  строк (мусорных "
+              +((ArrayList)clearDat.get("DeleteJunk")).size()+", дубликатов "
+              +((ArrayList)clearDat.get("DeleteDups")).size()+") " + ServerDate.getDB_STR());
       log_text("Проверка дубликатов для сервера RQ" + ServerDate.getDB_STR());
       HashMap clearDatRQ = ClearDataFraimRQ(RQ_Data,"RQ");
       ArrayList delRowsRQ  = (ArrayList)clearDatRQ.get("Delete");
-      log_text("Дублированно "+String.valueOf(delRowsRQ.size())+"  строк " + ServerDate.getDB_STR());
+      logDeleteRows(clearDatRQ, "MSSQL",
+              new String[]{"Код", "НомераИзделий", "КодПартииИзвещенияRQ", null, null});
+      log_text("К удалению из MSSQL: "+String.valueOf(delRowsRQ.size())+"  строк (мусорных "
+              +((ArrayList)clearDatRQ.get("DeleteJunk")).size()+", дубликатов "
+              +((ArrayList)clearDatRQ.get("DeleteDups")).size()+") " + ServerDate.getDB_STR());
       Sql_data = (ArrayList)clearDat.get("Data");
       RQ_Data = (ArrayList)clearDatRQ.get("Data");
       
@@ -564,7 +685,7 @@ public class SyncLots {
                    temp2.put("Protokol_ID","0");
                    New_SQL_Data.add(temp2);
                } catch (SQLException ex) {
-                   Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+                   sqlError("чтения таблицы Извещение", ex);
                }
               } 
               else {
@@ -599,7 +720,7 @@ public class SyncLots {
         try {
             result=t.GetArray(null, null, 0, 0);
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения данных MSSQL " + TableNames.get(TableSql), ex);
         }
         long stop=System.currentTimeMillis()-start;
         System.out.println("MSSQL "+TableNames.get(TableSql).toString()+" "+stop+" мс");
@@ -612,7 +733,7 @@ public class SyncLots {
         try {
             result=t.GetArray(null, null, 0, 0);
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения данных mySQL " + TableSql, ex);
         }
         long stop=System.currentTimeMillis()-start;
         System.out.println("mySQL "+TableNames.get(TableSql).toString()+" "+stop+" мс");
@@ -630,7 +751,7 @@ public class SyncLots {
             result=Integer.parseInt(datat.get("Timer").toString());
             
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения таймера из synctablesrq", ex);
         }
         return result;
     }
@@ -644,7 +765,7 @@ public class SyncLots {
         try {
             t.update(usl, data);
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("записи статуса в synctablesrq", ex);
         }
     }
     public String GetStatus(){
@@ -659,7 +780,7 @@ public class SyncLots {
             result=datat.get("Status").toString();
             
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения статуса из synctablesrq", ex);
         }
         return result;
     }
@@ -675,7 +796,7 @@ public class SyncLots {
             result=datat.get("Work").toString().equals("true");
             
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения флага Work из synctablesrq", ex);
         }
         return result;
     }
@@ -693,7 +814,7 @@ public class SyncLots {
         try {
             t.update(usl, data);
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("записи флага Work в synctablesrq", ex);
         }
     }
     public void ClearSQLTable(){
@@ -701,7 +822,7 @@ public class SyncLots {
         try {
             t.Trancate();
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("очистки таблицы mySQL " + TableSql, ex);
         }
     }
        public void ClearRQTable(){
@@ -709,7 +830,7 @@ public class SyncLots {
         try {
             t.DeleteAll();
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("очистки таблицы MSSQL " + TableNames.get(TableSql), ex);
         }
     }
     public HashMap getTableFields(){
@@ -760,7 +881,7 @@ public class SyncLots {
                }
            }
         } catch (SQLException ex) {
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("чтения структуры таблиц", ex);
         }
 
 
@@ -816,7 +937,7 @@ public class SyncLots {
             }
         } catch (SQLException ex) {
             log_text("ОШИБКА добавления недостающих колонок в "+TableSql+": "+ex.toString());
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("добавления недостающих колонок в " + TableSql, ex);
         }
         return added;
     }
@@ -944,7 +1065,7 @@ public class SyncLots {
             try {
                 t.delete(usl);
             } catch (SQLException ex) {
-                Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+                sqlError("удаления строки из mySQL " + TableSql, ex);
             }
         }
         
@@ -976,7 +1097,7 @@ public class SyncLots {
             result=true;
         } catch (SQLException ex) {
             log_text("ОШИБКА удаления строк из MSSQL (ROLLBACK): "+ex.toString());
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("удаления строк из MSSQL (ROLLBACK)", ex);
         }
         return result;
     } 
@@ -991,7 +1112,7 @@ public class SyncLots {
             try {
                 t.update(usl, temp);
             } catch (SQLException ex) {
-                Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+                sqlError("обновления строк в mySQL " + TableSql, ex);
             }
            } 
      return result;   
@@ -1010,7 +1131,7 @@ public class SyncLots {
                } catch (SQLException ex) {
                    fail++;
                    log_text("ОШИБКА записи строки в mySQL "+TableSql+": "+ex.toString());
-                   Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+                   sqlError("записи строки в mySQL " + TableSql, ex);
                }
            }
            if (Data!=null && !Data.isEmpty()){
@@ -1035,7 +1156,7 @@ public class SyncLots {
            log_text("Записано строк в MSSQL (транзакционно): "+String.valueOf(arr.size()));
         } catch (SQLException ex) {
             log_text("ОШИБКА записи в MSSQL (ROLLBACK): "+ex.toString());
-            Logger.getLogger(SyncLots.class.getName()).log(Level.SEVERE, null, ex);
+            sqlError("записи в MSSQL (ROLLBACK)", ex);
         }
 
       return result;
