@@ -189,7 +189,14 @@ public class GetElementsArray extends Connect{
                 rs2.close();
             }
         } catch (SQLException ex) {
-            Logger.getLogger(GetElementsArray.class.getName()).log(Level.SEVERE, null, ex);
+            // ИЗМЕНЕНО (21.12.2026, по требованию): ошибку прячем. Раньше здесь
+            // писался полный SEVERE-стек в catalina.out (SQLTimeoutException
+            // "max_statement_time exceeded" на таблице [errorlog] серверов
+            // D-0215/MES2) - лог засорялся на каждый таймаут. Теперь вызывающий
+            // код (BDService) сам решает, что делать с отсутствием первичного
+            // ключа: пересоздать таблицу с использованием основного сервера.
+            // Вместо стека - одна короткая строка без трассировки.
+            System.out.println("getPrimaryKey ["+Table+"]: ошибка чтения первичного ключа скрыта: "+ex.getClass().getSimpleName());
         }
                  
       

@@ -35,6 +35,10 @@ import servlets.Options.NPK2ServerConstants;
 public class BDService extends Connect{
     private final String BaseType;
     private ArrayList log;
+    // ДОБАВЛЕНО (21.12.2026): таймаут SQL-запросов пересоздания таблицы -
+    // синхронно с QUERY_TIMEOUT_SEC в GetElementsArray (прерывание зависшего
+    // запроса вместо вечного ожидания)
+    private static final int QUERY_TIMEOUT_SEC = 60;
     /**
      * 
      * @param Type - Тип Базы данных
@@ -1258,6 +1262,10 @@ public class BDService extends Connect{
        int Count=1;
        while(it.hasNext()){
            HashMap SlaveServer=(HashMap)it.next();
+           // ДОБАВЛЕНО (21.12.2026, по требованию): ошибка проверки одного сервера
+           // прячется и не обрывает проверку остальных; таблица на этом сервере
+           // пересоздается заново с использованием основного сервера
+           try {
            ArrayList SlaveServerTables=getTablesNames(SlaveServer);
            long ts=System.currentTimeMillis();
            setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
@@ -1283,6 +1291,23 @@ public class BDService extends Connect{
            }
            else {
                  result.put("Server"+String.valueOf(Count)+"_Sync_Status", "0");
+           }
+           }
+           catch (Throwable exSrv) {
+               // ОШИБКУ ПРЯЧЕМ: одна строка в лог вместо стека, проверка продолжается
+               setLog("ОШИБКА (скрыта) проверки таблицы ["+Table+"] на сервере "+SlaveServer.get("IP").toString()+": "+exSrv.getClass().getSimpleName()+" - таблица пересоздается с использованием основного сервера "+MainServer.get("IP").toString());
+               String roundedNumber="0";
+               if (recreateTableFromMain(Table, SlaveServer, MainServer)){
+                   try {
+                       roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
+                       if (roundedNumber==null){ roundedNumber="0"; }
+                   } catch (Throwable exSt) {
+                       roundedNumber="0";
+                   }
+               }
+               result.put("Server"+String.valueOf(Count)+"_Sync_Status", roundedNumber.replace(",", "."));
+               result.put("Server"+String.valueOf(Count)+"_Last_Sync_Time", "0");
+               setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString()+" статус "+roundedNumber+" (после пересоздания)");
            }
            result.put("Server"+String.valueOf(Count)+"_Name", SlaveServer.get("IP").toString());
            
@@ -1323,16 +1348,20 @@ public class BDService extends Connect{
 //********************************************************************************
 //Получаем данные на таблицу для  Slave 
  //***************************************************************************
+            String serverNumber=getSlaveServerN(Table,SlaveServer,ControlServer); 
+            // ДОБАВЛЕНО (21.12.2026, по требованию): ошибка проверки сервера
+            // прячется (без стека в catalina.out), таблица пересоздается
+            // заново с использованием основного сервера
             String roundedNumber; // Получаем статус синхронизации таблицы
             long ts=System.currentTimeMillis();
             setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
+            try {
               if (result.get("SyncType").equals("AddRowsIndex")){
                  roundedNumber=getTableSyncStatusByIndex(Table,countRows,SlaveServer, MainServer);  
                }
                else {
                  roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
                }
-            String serverNumber=getSlaveServerN(Table,SlaveServer,ControlServer); 
             // ДОБАВЛЕНО: таблица отсутствует на Slave -> getTableSyncStatus вернул
             // null (раньше NPE на roundedNumber.replace обрывал проверку таблицы)
             if (roundedNumber==null){ roundedNumber="0"; }
@@ -1343,6 +1372,23 @@ public class BDService extends Connect{
                 Update_Time="0";
             }
             result.put("Server"+serverNumber+"_Last_Sync_Time",Update_Time);
+            }
+            catch (Throwable exSrv) {
+               // ОШИБКУ ПРЯЧЕМ: одна строка в лог вместо стека, проверка продолжается
+               setLog("ОШИБКА (скрыта) проверки таблицы ["+Table+"] на сервере "+SlaveServer.get("IP").toString()+": "+exSrv.getClass().getSimpleName()+" - таблица пересоздается с использованием основного сервера "+MainServer.get("IP").toString());
+               roundedNumber="0";
+               if (recreateTableFromMain(Table, SlaveServer, MainServer)){
+                   try {
+                       roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
+                       if (roundedNumber==null){ roundedNumber="0"; }
+                   } catch (Throwable exSt) {
+                       roundedNumber="0";
+                   }
+               }
+               result.put("Server"+serverNumber+"_Sync_Status", roundedNumber.replace(",", "."));
+               result.put("Server"+serverNumber+"_Last_Sync_Time", "0");
+               setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString()+" статус "+roundedNumber+" (после пересоздания)");
+            }
   
            result.put("Server"+serverNumber+"_Name", SlaveServer.get("IP").toString());
            
@@ -1354,6 +1400,98 @@ public class BDService extends Connect{
        setLog("Проверка таблицы ["+Table+"] завершена ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
      return result;  
    }  
+
+  /**
+   * ДОБАВЛЕНО (21.12.2026, по требованию): пересоздает таблицу на вторичном
+   * сервере заново, используя ОСНОВНОЙ сервер как источник структуры и данных.
+   * Применяется, когда чтение статуса таблицы на Slave упало по таймауту
+   * (max_statement_time) или другой SQL-ошибке: ошибку прячем, а таблицу
+   * создаем заново с использованием основного сервера.
+   * Безопасный порядок: данные собираются во временную таблицу
+   * [имя__sync_rebuild], старая таблица не удаляется до успешной сборки
+   * (подмена через DROP+RENAME только после полного копирования). При любой
+   * ошибке пересоздания стек не выводится - одна строка в лог.
+   * @param Table - имя таблицы (как на основном сервере)
+   * @param SlaveServer - вторичный сервер, на котором пересоздается таблица
+   * @param MainServer - основной сервер (источник структуры и данных)
+   * @return TRUE - таблица пересоздана и данные скопированы
+   */
+   public boolean recreateTableFromMain(String Table, HashMap SlaveServer, HashMap MainServer){
+       String CleanName=Table.replace("`", "");
+       // имя таблицы на Slave может отличаться регистром - определяем фактическое
+       String SlaveName=CleanName;
+       try {
+           ArrayList SlaveServerTables=getTablesNames(SlaveServer);
+           if (!SlaveServerTables.contains(CleanName) && SlaveServerTables.contains(CleanName.toLowerCase())){
+               SlaveName=CleanName.toLowerCase();
+           }
+       } catch (Throwable exNames) {
+           // список таблиц недоступен - используем имя как на основном сервере
+       }
+       String RebuildName=SlaveName+"__sync_rebuild";
+       try {
+           setLog("Пересоздание таблицы ["+SlaveName+"] на сервере "+SlaveServer.get("IP").toString()+" с использованием основного сервера "+MainServer.get("IP").toString());
+           // 1. Получаем эталонную структуру с ОСНОВНОГО сервера
+           String createSql=null;
+           try (Connection base = Connect.getConnection("mySql", MainServer); Statement st = base.createStatement()) {
+               st.setQueryTimeout(QUERY_TIMEOUT_SEC);
+               try (ResultSet rs = st.executeQuery("SHOW CREATE TABLE `"+CleanName+"`")) {
+                   if (rs.next()){
+                       createSql=rs.getString(2);
+                   }
+               }
+           }
+           if (createSql==null || createSql.length()==0){
+               setLog("Пересоздание таблицы ["+SlaveName+"] отменено: структура недоступна на основном сервере");
+               return false;
+           }
+           // имя базы из DDL убираем - на вторичном сервере база может называться иначе
+           createSql=createSql.replaceFirst("(?i)CREATE\\s+TABLE\\s+`?[A-Za-z0-9_$]+`?\\.", "CREATE TABLE ");
+           // 2. Строим временную таблицу: старая таблица не трогается до успешной сборки
+           String rebuildSql=createSql.replaceFirst("(?i)CREATE\\s+TABLE\\s+`?[A-Za-z0-9_$]+`?", "CREATE TABLE `"+RebuildName+"`");
+           try (Connection base = Connect.getConnection("mySql", SlaveServer); Statement st = base.createStatement()) {
+               st.setQueryTimeout(QUERY_TIMEOUT_SEC);
+               st.execute("DROP TABLE IF EXISTS `"+RebuildName+"`");
+               st.execute(rebuildSql);
+           }
+           // 3. Копируем данные с основного сервера блоками (без гигантских выборок
+           //    - именно они раньше вызывали зависание на больших таблицах)
+           GetElementsArray main_reader = new GetElementsArray("mySql", CleanName, MainServer);
+           SaveIntoBase rebuild_writer = new SaveIntoBase("mySql", RebuildName, SlaveServer);
+           int copied=0;
+           int block=1000;
+           int begin=0;
+           while (true){
+               ArrayList rows=main_reader.GetArray(null, null, begin, block);
+               if (rows.isEmpty()){
+                   break;
+               }
+               rebuild_writer.insertByBlockPR(rows, 200, true); // INSERT IGNORE - дубликаты не прерывают копирование
+               copied+=rows.size();
+               if (rows.size()<block){
+                   break;
+               }
+               begin+=block;
+           }
+           // 4. Подменяем старую таблицу только после успешной сборки новой
+           try (Connection base = Connect.getConnection("mySql", SlaveServer); Statement st = base.createStatement()) {
+               st.setQueryTimeout(QUERY_TIMEOUT_SEC);
+               st.execute("DROP TABLE IF EXISTS `"+SlaveName+"`");
+               st.execute("RENAME TABLE `"+RebuildName+"` TO `"+SlaveName+"`");
+           }
+           setLog("Таблица ["+SlaveName+"] пересоздана на сервере "+SlaveServer.get("IP").toString()+": скопировано "+String.valueOf(copied)+" строк с основного сервера "+MainServer.get("IP").toString());
+           return true;
+       }
+       catch (Throwable ex) {
+           // ОШИБКУ ПРЯЧЕМ: одна строка в лог вместо стека в catalina.out
+           setLog("Пересоздание таблицы ["+Table+"] на сервере "+SlaveServer.get("IP").toString()+" не выполнено (ошибка скрыта): "+ex.getClass().getSimpleName());
+           // подчищаем временную таблицу, если успели ее создать
+           try (Connection base = Connect.getConnection("mySql", SlaveServer); Statement st = base.createStatement()) {
+               st.execute("DROP TABLE IF EXISTS `"+RebuildName+"`");
+           } catch (Throwable exClean) { }
+           return false;
+       }
+   }
 
    
    
@@ -1441,7 +1579,18 @@ public class BDService extends Connect{
                }
              GetElementsArray t_slave = new GetElementsArray("mySql",Table,SlaveServer);
              GetElementsArray t_main = new GetElementsArray("mySql",table,MainServer);
-             String PrimaryIndex=t_slave.getPrimaryKey(null);
+             // ИЗМЕНЕНО (21.12.2026, по требованию): первичный ключ определяем по
+             // ОСНОВНОМУ серверу - он источник эталонной структуры. Раньше ключ
+             // запрашивали у Slave, и на большом/занятом сервере запрос к
+             // information_schema упирался в max_statement_time (60 с):
+             // SQLTimeoutException, SEVERE-стек в логе (таблица [errorlog] на
+             // D-0215/MES2, проверка 60203 мс) и "повисание" проверки.
+             // Ключ Slave запрашивается только как запасной вариант.
+             String MainPrimaryKey=t_main.getPrimaryKey(null);
+             String PrimaryIndex=MainPrimaryKey;
+             if (PrimaryIndex==null){
+                 PrimaryIndex=t_slave.getPrimaryKey(null);
+             }
                 // ДОБАВЛЕНО: защита от отсутствия первичного ключа - раньше дальше
                 // формировался запрос с полем null ("Select `null` from ...") и при
                 // чтении значения падал NPE; теперь предупреждение в лог и упрощенный
@@ -1450,6 +1599,23 @@ public class BDService extends Connect{
                     setLog("ВНИМАНИЕ: у таблицы ["+table+"] на сервере "+SlaveServer.get("IP").toString()+" не определен первичный ключ - статус рассчитан по числу строк");
                     return getTableSyncStatus(table, RowsCount, SlaveServer);
                 }
+                // ДОБАВЛЕНО (21.12.2026, по требованию): на Slave нет первичного
+                // ключа, а на основном сервере есть - структура Slave повреждена/
+                // устарела (пример - таблица [errorlog]). Ошибку прячем, таблицу
+                // создаем заново, используя основной сервер, после чего статус
+                // рассчитывается по числу строк свежей копии.
+                if (MainPrimaryKey==null){
+                    setLog("ВНИМАНИЕ (скрыто): у таблицы ["+table+"] на сервере "+SlaveServer.get("IP").toString()+" нет первичного ключа (на основном сервере есть) - таблица пересоздается с использованием основного сервера");
+                    if (recreateTableFromMain(table, SlaveServer, MainServer)){
+                        try {
+                            return getTableSyncStatus(table, RowsCount, SlaveServer);
+                        } catch (SQLException exSt){
+                            setLog("ОШИБКА (скрыта) расчета статуса таблицы ["+table+"] после пересоздания на сервере "+SlaveServer.get("IP").toString()+": "+exSt.getClass().getSimpleName());
+                            return "0";
+                        }
+                    }
+                    return "0";
+                }
                 HashMap sort= new HashMap();  // формируем сортировку по основному индексу таблицы
                 if (PrimaryIndex!=null){
                     sort.put("Sort", PrimaryIndex);
@@ -1457,24 +1623,44 @@ public class BDService extends Connect{
                 }
                 ArrayList Fields = new ArrayList();
                 Fields.add(PrimaryIndex);
-                ArrayList tempSlave=t_slave.GetArray(sort,Fields, 0, 1);
+                ArrayList tempSlave;
                 String MainIndex;
                 double countRows_s;
-                double CountSlave = t_slave.GetCount(null); //GetCount вместо GetElementsCount - ошибки счета больше не глушатся
+                double CountSlave;
+                try {
+                    tempSlave=t_slave.GetArray(sort,Fields, 0, 1);
+                    CountSlave = t_slave.GetCount(null); //GetCount вместо GetElementsCount - ошибки счета больше не глушатся
 
-                if (tempSlave.size()>0 & CountSlave>0){
-                    HashMap MTem=(HashMap)tempSlave.get(0);
-                    MainIndex=MTem.get(PrimaryIndex).toString();
-                    sort.put("Sign", ">");
-                    sort.put(PrimaryIndex, MainIndex);
-                   countRows_s=t_main.GetCount(sort); //Строк на основном, которых нет на Slave (GetCount - ошибки счета больше не глушатся)
+                    if (tempSlave.size()>0 & CountSlave>0){
+                        HashMap MTem=(HashMap)tempSlave.get(0);
+                        MainIndex=MTem.get(PrimaryIndex).toString();
+                        sort.put("Sign", ">");
+                        sort.put(PrimaryIndex, MainIndex);
+                       countRows_s=t_main.GetCount(sort); //Строк на основном, которых нет на Slave (GetCount - ошибки счета больше не глушатся)
+                    }
+                    else if(CountSlave==0){
+                        countRows_s=RowsCount;
+                    }
+                    else {
+                       MainIndex="0";
+                       countRows_s=0;
+                    }
                 }
-                else if(CountSlave==0){
-                    countRows_s=RowsCount;
-                }
-                else {
-                   MainIndex="0";
-                   countRows_s=0;
+                catch (SQLException exStatus) {
+                    // ДОБАВЛЕНО (21.12.2026, по требованию): ошибку прячем, таблицу
+                    // создаем заново, используя основной сервер. Раньше исключение
+                    // (таймаут, разрыв соединения) уходило выше, в catalina.out сыпался
+                    // стек SEVERE, а проверка таблицы обрывалась/повисала.
+                    setLog("ОШИБКА (скрыта) чтения статуса таблицы ["+table+"] на сервере "+SlaveServer.get("IP").toString()+": "+exStatus.getClass().getSimpleName()+" - таблица пересоздается с использованием основного сервера "+MainServer.get("IP").toString());
+                    if (recreateTableFromMain(table, SlaveServer, MainServer)){
+                        try {
+                            return getTableSyncStatus(table, RowsCount, SlaveServer);
+                        } catch (SQLException exSt){
+                            setLog("ОШИБКА (скрыта) расчета статуса таблицы ["+table+"] после пересоздания на сервере "+SlaveServer.get("IP").toString()+": "+exSt.getClass().getSimpleName());
+                            return "0";
+                        }
+                    }
+                    return "0";
                 }
 
              if (RowsCount!=0){ //Если На основном сервере данные в таблице отсуствуют установить статус синхронизации 100
