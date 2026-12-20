@@ -432,10 +432,10 @@ mySQL-репликации хранились в `bd_sync_tables`, но в ве�
   (bd_sync_tables)»: таблица, тип синхронизации, флажок «Синхронизация»
   (вкл/выкл - колонка `Sync`), `Row_Count`, статусы серверов 1-3
   (`ServerN_Name` + `ServerN_Sync_Status`), метка `force`;
-- действие `save_mysql_table` - запись `bd_sync_tables.Sync` через новый
-  метод `BDService.setTableSync`;
+- действие `save_mysql_table` - запись `bd_sync_tables.Sync` напрямую через
+  `SaveIntoBase` (как соседнее `save_table_settings`);
 - кнопка «Синхронизировать» - `force_mysql_sync` ставит `Force=1`
-  (`BDService.setTableForce`): таблица синхронизируется при следующем
+  (тоже `SaveIntoBase`): таблица синхронизируется при следующем
   проходе репликации независимо от статуса 100%;
 - ИСПРАВЛЕН предбаг: флаг `Force` в `DB_SYNC_SERVER` проверялся, но никогда
   не сбрасывался - таблица с Force=1 синхронизировалась бы на КАЖДОМ
@@ -480,3 +480,29 @@ LotDedup/LotsCompare). Применяется только к парам таб�
 MSSQLStateCheck и остальные классы синхронизации; новые тесты
 `testSyncLogHubDbMark`, `testAnalyzeNoticeDataMatches`,
 `testAnalyzeNoticeDataMismatches`, `testMSSQLTablesNoStructureChecks`).
+
+## 23. Исправление деплоя: syncData.jsp не компилировался на Tomcat (BDService)
+
+Симптом (catalina.out, 20-Dec-2026 22:14): `Unable to compile class for JSP:
+The constructor BDService() is undefined` (syncData.jsp:752 и :780) и затем
+`ClassNotFoundException: org.apache.jsp.syncData_jsp` - действия
+`save_mysql_table` / `force_mysql_sync` падали сразу после деплоя.
+
+Причина: в JSP использовалось `new BDService()`, но у `BDService` есть
+только конструктор `BDService(String Type)` - конструктора без аргументов
+не существует. Локальная смоук-проверка компилировала только блок
+деклараций (`<%! ... %>`), а скриптлеты не компилировались вовсе (к тому
+же регэксп деклараций требовал пробела после `<%!`, которого в файле нет,
+- проверка фактически компилировала пустой класс).
+
+Исправление:
+- оба действия пишут в `bd_sync_tables` напрямую через `SaveIntoBase`
+  (тот же паттерн, что у `save_table_settings`) - без зависимости от
+  `BDService` и других новых Java-классов; импорт `BDService` убран;
+- методы `BDService.setTableSync`/`setTableForce` остались для Java-кода
+  (сброс Force в `DB_SYNC_SERVER`);
+- НОВАЯ полная смоук-проверка `scripts/check_jsp_full.py`: генерирует
+  Java-класс со всеми импортами страницы, декларациями и ВСЕМИ скриптлетами
+  в одном методе (как это делает Jasper) и компилирует ecj. Негативный тест
+  подтверждает: сломанный вариант ловится с той же ошибкой. С этого момента
+  проверка обязательна перед каждым пушем изменений JSP.

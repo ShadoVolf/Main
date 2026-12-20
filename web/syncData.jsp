@@ -79,7 +79,6 @@
 <%@page contentType="application/json;charset=UTF-8" pageEncoding="UTF-8"%>
 <%@page import="Login.User"%>
 <%@page import="Admin.Servers.Servers"%>
-<%@page import="Admin.DB.BDService"%>
 <%@page import="Admin.DB.Read.GetElementsArray"%>
 <%@page import="Admin.DB.Write.SaveIntoBase"%>
 <%@page import="Admin.DB.Sync.DB_Sync"%>
@@ -749,7 +748,15 @@
                     out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в bd_sync_tables\"}");
                     return;
                 }
-                new BDService().setTableSync(control, tableParam, syncParam.equals("1"));
+                /* запись напрямую через SaveIntoBase (как в save_table_settings):
+                   у BDService нет конструктора без аргументов, а действие должно
+                   компилироваться на Tomcat без зависимости от новых Java-классов */
+                SaveIntoBase stSync = new SaveIntoBase("mySql", "bd_sync_tables", control);
+                HashMap uslUpd = new HashMap();
+                uslUpd.put("Table_Name", tableParam);
+                HashMap dataUpd = new HashMap();
+                dataUpd.put("Sync", syncParam);
+                stSync.update(uslUpd, dataUpd);
                 Loging.DB_LOG(mainS, control, "Изменение настроек таблицы mySQL " + tableParam + " (" + who + ")",
                         "bd_sync_tables: Sync=" + syncParam + (syncParam.equals("1")
                                 ? " - синхронизация таблицы разрешена" : " - таблица исключена из синхронизации")
@@ -777,7 +784,12 @@
                     out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в bd_sync_tables\"}");
                     return;
                 }
-                new BDService().setTableForce(control, tableParam, true);
+                SaveIntoBase stForce = new SaveIntoBase("mySql", "bd_sync_tables", control);
+                HashMap uslFrc = new HashMap();
+                uslFrc.put("Table_Name", tableParam);
+                HashMap dataFrc = new HashMap();
+                dataFrc.put("Force", "1");
+                stForce.update(uslFrc, dataFrc);
                 Loging.DB_LOG(mainS, control, "Принудительная синхронизация таблицы mySQL " + tableParam + " (" + who + ")",
                         "bd_sync_tables: Force=1 - таблица будет синхронизирована при следующем проходе репликации mySQL (независимо от статуса 100%). Флаг снимается автоматически при запуске синхронизации. Выдано со страницы «Синхронизация БД».");
                 out.print("{\"ok\":true,\"message\":\"Таблица " + jesc(tableParam)
