@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.apache.commons.lang.StringUtils;
 
 /**
  * Дедупликация данных таблицы лотов (LotRK / ИзвещенияЗаказыНомераИзделий)
@@ -30,13 +31,18 @@ import java.util.Set;
  * 2. Дубликаты - строки с одинаковым кодом партии заказа (LotCode /
  *    КодПартииЗаказаRQ) и одинаковым НАБОРОМ номеров изделий (порядок и
  *    повторы номеров не учитываются, "1,2" и "2,1" - один набор).
- *    В каждой группе дубликатов ОСТАЁТСЯ ОДНА строка:
- *      - если хотя бы у одной строки группы стоит реальный код извещения
- *        (Извещение / КодПартииИзвещенияRQ) - остаётся такая строка (при
- *        нескольких - последняя добавленная в БД, с большим ID);
- *      - если извещения нет ни у одной строки группы - остаётся последняя
- *        добавленная в БД строка (с большим ID).
- *    Остальные строки группы удаляются (в логе - уровень "предупреждение").
+ *    В каждой группе дубликатов правила удаления (уточнены по постановке):
+ *      - одинаковый код извещения у всех строк группы (в т.ч. пустой/0) -
+ *        строки ПОЛНОСТЬЮ идентичны по критериям -> остаётся последняя
+ *        добавленная в БД (больший ID), остальные удаляются;
+ *      - хотя бы у одной строки группы есть реальный код извещения, у
+ *        остальных нет -> строки БЕЗ извещения удаляются (остаётся строка
+ *        с извещением; при нескольких строках с извещением и одинаковым
+ *        кодом - последняя добавленная, с большим ID);
+ *      - в группе несколько РАЗНЫХ реальных кодов извещения - это не
+ *        дубликат: все строки сохраняются, группа попадает в отдельный
+ *        список "WarnDups" (синхронизация пишет предупреждение в лог и
+ *        на почту, строки не удаляются).
  *
  * 3. Строки с одинаковым первичным ключом (ID / Код) сворачиваются в одну по
  *    тому же правилу: с реальным кодом извещения, при нескольких/без него -
@@ -70,7 +76,8 @@ public final class LotDedup {
      * @param Data - строки таблицы (HashMap с полями ID, LotCode, Numbers, Извещение)
      * @return HashMap: "Data" - оставленные строки, "Delete" - строки на удаление,
      *         "DeleteJunk" - мусорные строки (без кода партии/номеров),
-     *         "DeleteDups" - дубликаты, "DeleteReasons" - строка -> причина
+     *         "DeleteDups" - дубликаты, "WarnDups" - группы с РАЗНЫМИ извещениями
+     *         (не удаляются, только предупреждение), "DeleteReasons" - строка -> причина
      */
     public static HashMap clearDataFraimMySQL(ArrayList Data) {
         return clearDataFraim(Data, "ID", "LotCode", "Numbers", "Извещение");
@@ -142,6 +149,15 @@ public final class LotDedup {
         }
     }
 
+    /** Нормализованный код извещения: пустое/0/null -> "" (для сравнения). */
+    private static String normNotice(Object notice) {
+        if (notice == null) {
+            return "";
+        }
+        String s = notice.toString().trim();
+        return ("0".equals(s) || s.isEmpty()) ? "" : s;
+    }
+
     /**
      * Общая реализация дедупликации для обеих сторон.
      * @param Data      - данные
@@ -157,6 +173,8 @@ public final class LotDedup {
         ArrayList delete = new ArrayList();
         ArrayList deleteJunk = new ArrayList();
         ArrayList deleteDups = new ArrayList();
+        // группы с РАЗНЫМИ реальными извещениями: не удаляются, только предупреждение
+        ArrayList warnDups = new ArrayList();
         // строка -> причина удаления (для лога), без повторов
         LinkedHashMap<Object, String> deleteReasons = new LinkedHashMap<Object, String>();
 
@@ -165,6 +183,7 @@ public final class LotDedup {
         result.put("Delete", delete);
         result.put("DeleteJunk", deleteJunk);
         result.put("DeleteDups", deleteDups);
+        result.put("WarnDups", warnDups);
         result.put("DeleteReasons", deleteReasons);
 
         if (Data == null || Data.isEmpty()) {
@@ -210,9 +229,15 @@ public final class LotDedup {
         }
 
         //**********************************************************************************
-        // Шаг 3. Разбор групп: в каждой группе дубликатов (>=2 строк) остаётся
-        //        ОДНА строка - с реальным кодом извещения, а при нескольких
-        //        (или без них) - с большим ID (последняя добавленная в БД).
+        // Шаг 3. Разбор групп по правилам постановки:
+        //   a) несколько РАЗНЫХ реальных извещений в группе - НЕ дубликат,
+        //      все строки сохраняются, группа идёт в "WarnDups" (предупреждение);
+        //   b) строки полностью идентичны по критериям (включая извещение -
+        //      в т.ч. оба пустые) - остаётся последняя добавленная (больший ID),
+        //      остальные удаляются;
+        //   c) у части строк есть извещение, у части нет - удаляются строки
+        //      БЕЗ извещения (остаётся строка с извещением, при нескольких
+        //      одинаковых - с большим ID).
         //**********************************************************************************
         for (Map.Entry<String, ArrayList> e : groups.entrySet()) {
             ArrayList group = e.getValue();
@@ -220,8 +245,33 @@ public final class LotDedup {
                 keep.add(group.get(0));
                 continue;
             }
-            // кандидат: среди строк с реальным кодом извещения - с большим ID;
-            // если извещений нет ни у одной - просто строка с большим ID
+            // собираем реальные извещения группы
+            HashSet<String> notices = new HashSet<String>();
+            for (Object rowObj : group) {
+                HashMap row = (HashMap) rowObj;
+                String n = normNotice(row.get(noticeField));
+                if (!n.isEmpty()) {
+                    notices.add(n);
+                }
+            }
+            // a) несколько разных реальных извещений - сохраняем все строки
+            if (notices.size() > 1) {
+                keep.addAll(group);
+                HashMap warnGroup = new HashMap();
+                warnGroup.put("rows", group);
+                warnGroup.put("lot", ((HashMap) group.get(0)).get(lotField) == null
+                        ? "" : ((HashMap) group.get(0)).get(lotField).toString());
+                warnGroup.put("numbers", ((HashMap) group.get(0)).get(numField) == null
+                        ? "" : ((HashMap) group.get(0)).get(numField).toString());
+                warnGroup.put("notices", StringUtils.join(notices.toArray(), ", "));
+                warnGroup.put("ids", joinIds(group, keyField));
+                warnDups.add(warnGroup);
+                continue;
+            }
+            // b)+c) один извещение-победитель: приоритет строке с реальным
+            // извещением (если оно есть хотя бы у одной), иначе - любой; при
+            // равенстве - больший ID (последняя добавленная в БД)
+            String targetNotice = notices.isEmpty() ? "" : (String) notices.iterator().next();
             HashMap noticeWinner = null;
             long noticeWinnerID = Long.MIN_VALUE;
             HashMap anyWinner = null;
@@ -243,13 +293,15 @@ public final class LotDedup {
                 winner = (HashMap) group.get(0); // все ключи нечисловые - первая по порядку
             }
             String winnerKey = winner.get(keyField) == null ? "" : winner.get(keyField).toString();
+            String reason = notices.isEmpty()
+                    ? "полный дубликат (код партии + номера, извещения нет), осталась строка ID " + winnerKey
+                    : "дубликат без извещения (извещение " + targetNotice + " в строке ID " + winnerKey + ")";
             for (Object rowObj : group) {
                 HashMap row = (HashMap) rowObj;
                 if (row == winner) {
                     keep.add(row);
                 } else {
-                    markDelete(row, delete, deleteDups, deleteReasons,
-                            "дубликат набора номеров (осталась строка ID " + winnerKey + ")");
+                    markDelete(row, delete, deleteDups, deleteReasons, reason);
                 }
             }
         }
@@ -299,6 +351,19 @@ public final class LotDedup {
         }
 
         return result;
+    }
+
+    /** Список первичных ключей строк группы через запятую (для предупреждений). */
+    private static String joinIds(ArrayList group, String keyField) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < group.size(); i++) {
+            HashMap row = (HashMap) group.get(i);
+            if (i > 0) {
+                b.append(", ");
+            }
+            b.append(row.get(keyField) == null ? "" : row.get(keyField).toString());
+        }
+        return b.toString();
     }
 
     private static void markDelete(HashMap row, ArrayList delete, ArrayList category,

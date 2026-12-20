@@ -183,6 +183,13 @@
   .setsec { padding:12px 18px 2px; font-weight:700; font-size:12px; color:#94a3b8; text-transform:uppercase; letter-spacing:.4px; }
   .set .in { background:#0c1526; color:#e2e8f0; border:1px solid #334155; border-radius:7px; padding:5px 8px; font-size:12px; font-family:inherit; width:90px; }
   .set .in:focus { outline:1px solid #1d4ed8; }
+  /* select типа синхронизации в настройках mySQL */
+  .set .typein { width:auto; min-width:190px; padding:5px 8px; font-size:11.5px; }
+  /* таблицы настроек всегда занимают всю ширину области прокрутки:
+     у .cmpbody (общий класс с модалью сравнения) ширина не была задана явно -
+     в некоторых браузерах/масштабах контент сжимался в одну строку */
+  .set .cmpbody { width:auto; overflow-x:auto; }
+  .set .cmpbody > table { width:100%; table-layout:auto; }
 
   @media (max-width: 900px) {
     .cols { grid-template-columns: 1fr; }
@@ -366,10 +373,10 @@
       <tbody id="setTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
     </table>
   </div>
-  <div class="setsec">Репликация mySQL (bd_sync_tables) — включение таблиц и принудительная синхронизация</div>
+  <div class="setsec">Репликация mySQL (bd_sync_tables) — тип синхронизации, включение таблиц, force и принудительная синхронизация</div>
   <div class="cmpbody">
     <table>
-      <thead><tr><th>Таблица</th><th>Тип</th><th>Синхронизация</th><th>Строк</th><th>Серверы (статус, %)</th><th></th></tr></thead>
+      <thead><tr><th>Таблица</th><th>Тип синхронизации</th><th>Синхронизация</th><th>Строк</th><th>Серверы (статус, %)</th><th>Управление</th></tr></thead>
       <tbody id="setMyTablesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
     </table>
   </div>
@@ -380,7 +387,7 @@
       <tbody id="setSlavesBody"><tr><td colspan="6" class="empty">загрузка…</td></tr></tbody>
     </table>
   </div>
-  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы. «Синхронизировать» ставит флаг Force в bd_sync_tables: таблица будет синхронизирована при следующем проходе репликации mySQL независимо от статуса 100% (флаг снимается при запуске). Флажок «Синхронизация» включает/исключает таблицу из репликации (bd_sync_tables.Sync).</div>
+  <div class="cmpnote">Изменения применяются к следующим запускам по таймеру. Включение/остановка синхронизации — кнопками «Запустить / Остановить» на основной панели. «Синхр., %» — результат последнего прогона таблицы. Тип синхронизации (bd_sync_tables.SyncType) определяет метод переноса при репликации mySQL: FULL — полная замена, AddRows/AddRowsIndex — добавление новых строк, BLOB — строки с BLOB-полями, Record/RecordIndex — построчное сравнение. Флажок «force» (bd_sync_tables.Force) — разовая принудительная синхронизация при следующем проходе независимо от статуса 100% (флаг снимается при запуске). Флажок «Синхронизация» включает/исключает таблицу из репликации (bd_sync_tables.Sync).</div>
 </div>
 
 <script>
@@ -911,6 +918,18 @@ function saveTableSetting(i) {
 }
 
 /* ---------- репликация mySQL: управление таблицами bd_sync_tables ---------- */
+/* типы синхронизации bd_sync_tables.SyncType (DB_SYNC_SERVER запускает
+   соответствующий метод BDService; назначается автоматически по размеру
+   таблицы при первой регистрации, здесь можно изменить вручную) */
+var SYNC_TYPES = [
+  {v: 'FULL',         t: 'FULL - полная замена'},
+  {v: 'AddRows',      t: 'AddRows - добавление по смещению'},
+  {v: 'AddRowsIndex', t: 'AddRowsIndex - добавление по индексу'},
+  {v: 'BLOB',         t: 'BLOB - строки с BLOB-полями'},
+  {v: 'Record',       t: 'Record - построчное сравнение'},
+  {v: 'RecordIndex',  t: 'RecordIndex - сравнение блоками'}
+];
+
 function buildSetMyTables() {
   setMyTables = lastStatus.mytables || [];
   var h = '';
@@ -921,16 +940,33 @@ function buildSetMyTables() {
     var work = String(t.work) === '1';
     var forced = String(t.force) === '1';
     var srvs = [t.s1, t.s2, t.s3].filter(function (s) { return s && String(s).trim(); }).join(' · ') || '—';
+    /* select типа синхронизации: сохранённое значение + все типы */
+    var curType = t.syncType || '';
+    var typeOptions = '';
+    for (var k = 0; k < SYNC_TYPES.length; k++) {
+      typeOptions += '<option value="' + SYNC_TYPES[k].v + '"'
+        + (curType === SYNC_TYPES[k].v ? ' selected' : '') + '>'
+        + SYNC_TYPES[k].t + '</option>';
+    }
+    if (curType && !SYNC_TYPES.some(function (x) { return x.v === curType; })) {
+      /* нестандартное значение в БД - показываем его первым, чтобы не потерять */
+      typeOptions = '<option value="' + esc(curType) + '" selected>' + esc(curType) + ' (как в БД)</option>' + typeOptions;
+    }
     h += '<tr>'
       + '<td class="mono">' + esc(t.name) + (forced ? ' <span class="lvl wrn">force</span>' : '') + '</td>'
-      + '<td>' + esc(t.syncType || '—') + '</td>'
+      + '<td><select class="sel typein" id="setMyT' + i + '" title="Тип синхронизации (bd_sync_tables.SyncType) - метод, которым таблица синхронизируется при репликации">'
+      + typeOptions + '</select></td>'
       + '<td><input type="checkbox" id="setMy' + i + '"' + (on ? ' checked' : '')
       + ' title="Синхронизация таблицы включена (bd_sync_tables.Sync)">'
       + (work ? ' ' + stBadge('work', 'выполняется') : '') + '</td>'
       + '<td class="mono">' + esc(t.rowCount || '—') + '</td>'
       + '<td class="mono">' + esc(srvs) + '</td>'
-      + '<td><button class="btn sm run" type="button" onclick="saveMyTableSetting(' + i + ')">Сохранить</button> '
-      + '<button class="btn sm" type="button" onclick="forceMyTable(' + i + ')" title="Синхронизировать при следующем проходе репликации (Force=1)">Синхронизировать</button></td>'
+      + '<td><div class="acts" style="flex-wrap:wrap;gap:4px">'
+      + '<label class="chkline" title="Принудительная синхронизация при следующем проходе репликации (bd_sync_tables.Force; флаг снимется при запуске)">'
+      + '<input type="checkbox" id="setMyF' + i + '"' + (forced ? ' checked' : '') + '> force</label>'
+      + '<button class="btn sm run" type="button" onclick="saveMyTableSetting(' + i + ')">Сохранить</button> '
+      + '<button class="btn sm" type="button" onclick="forceMyTable(' + i + ')" title="Синхронизировать при следующем проходе репликации (Force=1)">Синхронизировать</button>'
+      + '</div></td>'
       + '</tr>';
   }
   document.getElementById('setMyTablesBody').innerHTML =
@@ -941,11 +977,14 @@ function saveMyTableSetting(i) {
   var t = setMyTables[i];
   if (!t) return;
   var sync = document.getElementById('setMy' + i).checked ? '1' : '0';
+  var syncType = document.getElementById('setMyT' + i).value;
+  var force = document.getElementById('setMyF' + i).checked ? '1' : '0';
   fetch('syncData.jsp', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-    body: 'action=save_mysql_table&table=' + encodeURIComponent(t.name) + '&sync=' + sync
+    body: 'action=save_mysql_table&table=' + encodeURIComponent(t.name)
+      + '&sync=' + sync + '&syncType=' + encodeURIComponent(syncType) + '&force=' + force
   })
   .then(function (r) { return r.json(); })
   .then(function (d) {

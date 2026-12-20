@@ -29,6 +29,8 @@ import java.util.LinkedHashMap;
 import org.apache.commons.lang.StringUtils;
 import servlets.Options.NPK2ServerConstants;
 import servlets.service.Loging;
+import servlets.service.Mail;
+import servlets.service.MailBoxes;
 
 /**
  *
@@ -145,6 +147,29 @@ public class SyncLots {
    }
    /** Максимум построчных записей лога удалений за один цикл (защита от затирания живого лога). */
    private static final int LOG_DELETE_DETAIL_LIMIT = 100;
+
+   /**
+    * Предупреждение о дубликатах/пропусках дубликатов: живой лог (уровень
+    * "предупреждение") + письмо в ящик main_warning почтового сервера
+    * (категория warning, как в MailBoxes). Сбой отправки почты не влияет
+    * на синхронизацию - фиксируется в журнале ошибок.
+    * @param subject тема письма / строка лога
+    * @param detail подробности (перечень строк)
+    */
+   private void warnDupMail(String subject, String detail){
+       log_warn(subject + (detail == null || detail.isEmpty() ? "" : "\n" + detail));
+       try {
+           Mail mm = new Mail();
+           boolean sent = mm.sendText(null, MailBoxes.getAddress(MailBoxes.BOX_MAIN_WARNING),
+                   NPK2ServerConstants.EMAIL, subject, detail == null ? subject : subject + "\n\n" + detail);
+           if (!sent && Mail.getLastError() != null && !Mail.getLastError().isEmpty()){
+               System.err.println("SyncLots: не отправлено предупреждение на почту (" + Mail.getLastError() + ")");
+           }
+       } catch (Throwable t) {
+           // почта недоступна - синхронизация продолжается, предупреждение уже в логах
+           System.err.println("SyncLots: ошибка отправки предупреждения на почту: " + t.toString());
+       }
+   }
 
    /**
     * Единая обработка ошибки SQL: запись уровня "ошибка" в живой лог
@@ -503,6 +528,38 @@ public class SyncLots {
       }
   }
   /**
+   * Лог предупреждений о группах с РАЗНЫМИ извещениями (не удаляются):
+   * каждая группа - уровнем "предупреждение" в живой лог + письмо на почту.
+   * @param clearRes - результат ClearDataFraim/ClearDataFraimRQ
+   * @param side     - имя стороны для лога ("mySQL"/"MSSQL")
+   */
+  private void logWarnDupGroups(HashMap clearRes, String side){
+      ArrayList warnDups = (ArrayList) clearRes.get("WarnDups");
+      if (warnDups == null || warnDups.isEmpty()){
+          return;
+      }
+      StringBuilder detail = new StringBuilder();
+      int logged = 0;
+      for (Object rec : warnDups){
+          HashMap g = (HashMap) rec;
+          if (logged < LOG_DELETE_DETAIL_LIMIT){
+              String line = "ПРЕДУПРЕЖДЕНИЕ: дубликаты " + side + " с РАЗНЫМИ извещениями (строки не удалены): "
+                      + "партия " + g.get("lot") + " | номера [" + g.get("numbers")
+                      + "] | извещения: " + g.get("notices") + " | ID строк: " + g.get("ids");
+              log_warn(line);
+              detail.append(line).append("\n");
+              logged++;
+          }
+      }
+      if (warnDups.size() > logged){
+          log_warn("ПРЕДУПРЕЖДЕНИЕ: групп дубликатов " + side + " с разными извещениями всего "
+                  + String.valueOf(warnDups.size()) + " - подробно записаны первые " + String.valueOf(logged));
+      }
+      warnDupMail("Синхронизация LotRK: дубликаты " + side + " с разными извещениями (групп: "
+              + String.valueOf(warnDups.size()) + "), строки сохранены",
+              StringUtils.join(detail.toString().split("\n"), "\n"));
+  }
+  /**
    * 
    * @param Sql_data - Данные mysql
    * @param RQ_Data - Данный MSSQL
@@ -551,9 +608,13 @@ public class SyncLots {
               +((ArrayList)clearDatRQ.get("DeleteDups")).size()+") " + ServerDate.getDB_STR());
       Sql_data = (ArrayList)clearDat.get("Data");
       RQ_Data = (ArrayList)clearDatRQ.get("Data");
-      
+
       result.put("Delete_SQL", delRows);
       result.put("Delete_RQ", delRowsRQ);
+      // группы дубликатов с РАЗНЫМИ извещениями - не удаляются, предупреждение
+      // в живой лог (уровень "предупреждение") и на почту (main_warning)
+      logWarnDupGroups(clearDat, "mySQL");
+      logWarnDupGroups(clearDatRQ, "MSSQL");
       
       HashMap RQ_Data_Hash=Utils.Utility.ArrayList_To_HashMap(RQ_Data, "Код");
       HashMap MYSQL_Data_Hash=Utils.Utility.ArrayList_To_HashMap(Sql_data, "ID");
@@ -568,41 +629,44 @@ public class SyncLots {
                HashMap tempRQ=(HashMap)RQ_Data_Hash.get(temp.get("ID").toString());
                //Проверяем на наличие кода партии заказа
                if (!lotCodeJunk){
-                 //Проверяем что код партии извещения в RQ не равен null  
-                if (tempRQ.get("КодПартииИзвещенияRQ")!=null){ 
-                    if (!tempRQ.get("КодПартииИзвещенияRQ").toString().equals("0")){ // Проверяем что значение не равно 0
-                      if (temp.get("Извещение")!=null){
-                             if (!temp.get("Извещение").toString().equals(tempRQ.get("КодПартииИзвещенияRQ").toString())){
-                                 temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
-                                         if (tempRQ.get("Включить")!=null){
-                                              temp.put("Use", tempRQ.get("Включить").toString());
-                                             }
-                                         ex_up=true;
-                                 
-                                 } 
-                       }  else{
-                                temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
-                                         if (tempRQ.get("Включить")!=null){
-                                              temp.put("Use", tempRQ.get("Включить").toString());
-                                             }
-                                         ex_up = true;
-                                
-                      }
-                      //Проверяем одиноковость содеожимого колонок код заказа и номера
-                      if (!temp.get("LotCode").toString().equals(tempRQ.get("КодПартииЗаказаRQ").toString())){
-                          temp.put("LotCode", tempRQ.get("КодПартииЗаказаRQ").toString());
-                          ex_up = true;
-                          //UPDATE_SQL_Data.add(temp);
-                      }
-                      if (temp.get("Numbers")!=null && !temp.get("Numbers").toString().isEmpty()){
-                          if (!temp.get("Numbers").toString().equals(tempRQ.get("НомераИзделий").toString())){
-                              temp.put("Numbers", tempRQ.get("НомераИзделий").toString());
-                              ex_up = true;
-                          }
-                      }
+                 //**************************************************************************************
+                 // ИЗМЕНЕНО (приоритет MSSQL): при ЛЮБОМ отличии значения колонки в mySQL от MSSQL
+                 // берём данные MSSQL и меняем в mySQL - по колонке извещение (КодПартииИзвещенияRQ),
+                 // коду партии (КодПартииЗаказаRQ), номерам изделий (НомераИзделий) и флагу Включить.
+                 // Раньше строка mySQL обновлялась только если в MSSQL стоял реальный код извещения
+                 // (не "0") - отличия номеров и кода партии без извещения молчали и не исправлялись.
+                 // Пустое и "0" извещение MSSQL считается "нет извещения": строка с реальным
+                 // извещением в mySQL при пустом в MSSQL НЕ затирается (в MSSQL данных нет).
+                 //**************************************************************************************
+                String myNotice = temp.get("Извещение")==null ? "" : temp.get("Извещение").toString().trim();
+                if (myNotice.equals("0")){ myNotice=""; }
+                String rqNotice = tempRQ.get("КодПартииИзвещенияRQ")==null ? "" : tempRQ.get("КодПартииИзвещенияRQ").toString().trim();
+                if (rqNotice.equals("0")){ rqNotice=""; }
+                if (!rqNotice.isEmpty() && !rqNotice.equals(myNotice)){
+                    // в MSSQL есть реальное извещение и оно отличается -> берём из MSSQL
+                    temp.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ").toString());
+                    ex_up=true;
+                }
+                if (tempRQ.get("Включить")!=null){
+                    String rqUse=tempRQ.get("Включить").toString();
+                    String myUse=temp.get("Use")==null?"":temp.get("Use").toString();
+                    if (!myUse.equals(rqUse)){
+                        temp.put("Use", rqUse);
+                        ex_up=true;
                     }
-                   }
-                //******************************************************************************************
+                }
+                //Проверяем одиноковость содеожимого колонок код заказа и номера
+                String rqLot = tempRQ.get("КодПартииЗаказаRQ")==null?"":tempRQ.get("КодПартииЗаказаRQ").toString();
+                if (!lotCode.equals(rqLot)){
+                    temp.put("LotCode", rqLot);
+                    ex_up = true;
+                }
+                String rqNumbers = tempRQ.get("НомераИзделий")==null?"":tempRQ.get("НомераИзделий").toString();
+                String myNumbers = temp.get("Numbers")==null?"":temp.get("Numbers").toString();
+                if (!myNumbers.isEmpty() && !myNumbers.equals(rqNumbers)){
+                    temp.put("Numbers", rqNumbers);
+                    ex_up = true;
+                }
         
                    ex=true;
                }
@@ -638,6 +702,24 @@ public class SyncLots {
   log_text("Новых строк " +New_RQ_Data.size()+"Обновлено строк "+UPDATE_SQL_Data.size()+"   "+ ServerDate.getDB_STR());  
   log_text("Удалено строк " +Delete_SQL_Data.size()); 
   log_text("Поиск новых и обновленных строк для сервера MSSQL" + ServerDate.getDB_STR());       
+  //**************************************************************************************
+  // ИНДЕКС дубликатов mySQL по критериям "код партии + набор номеров": строка MSSQL,
+  // отсутствующая в mySQL по первичному ключу, но имеющая дубль по этим критериям,
+  // в mySQL НЕ добавляется (дублирующая строка) - пишется предупреждение в лог и на почту.
+  // Раньше такая строка добавлялась и дубликат жил в обеих базах.
+  //**************************************************************************************
+  HashMap myLotNumIndex= new HashMap();
+  for (Object myRec:Sql_data){
+      HashMap myRow=(HashMap)myRec;
+      String myLot=myRow.get("LotCode")==null?"":myRow.get("LotCode").toString().trim();
+      String myNums=myRow.get("Numbers")==null?"":myRow.get("Numbers").toString();
+      if (myLot.isEmpty() || myLot.equals("0") || myNums.trim().isEmpty()){
+          continue;
+      }
+      String idxKey=myLot+"#"+LotDedup.normalizeNumbers(myNums);
+      myLotNumIndex.put(idxKey, myRow.get("ID")==null?"":myRow.get("ID").toString());
+  }
+  ArrayList skippedDupRows= new ArrayList();
        for (Object rq:RQ_Data){
            HashMap tempRQ=(HashMap)rq;
            boolean ex1=false;
@@ -646,6 +728,24 @@ public class SyncLots {
            }
     
            if (!ex1){
+                  // проверка на дубликат по критериям mySQL (код партии + набор номеров)
+                  String rqLot=tempRQ.get("КодПартииЗаказаRQ")==null?"":tempRQ.get("КодПартииЗаказаRQ").toString().trim();
+                  String rqNums=tempRQ.get("НомераИзделий")==null?"":tempRQ.get("НомераИзделий").toString();
+                  String dupIdxKey=rqLot+"#"+LotDedup.normalizeNumbers(rqNums);
+                  if (myLotNumIndex.containsKey(dupIdxKey)){
+                      log_warn("ПРЕДУПРЕЖДЕНИЕ: строка MSSQL (Код "+tempRQ.get("Код").toString()
+                              +", партия "+rqLot+", номера ["+rqNums+"]) не добавлена в mySQL - "
+                              + "дубликат по критериям (код партии + номера) строки ID "
+                              + myLotNumIndex.get(dupIdxKey).toString());
+                      HashMap skipRec= new HashMap();
+                      skipRec.put("Код", tempRQ.get("Код").toString());
+                      skipRec.put("Lot", rqLot);
+                      skipRec.put("Numbers", rqNums);
+                      skipRec.put("Извещение", tempRQ.get("КодПартииИзвещенияRQ")==null?"":tempRQ.get("КодПартииИзвещенияRQ").toString());
+                      skipRec.put("Дубликат mySQL ID", myLotNumIndex.get(dupIdxKey).toString());
+                      skippedDupRows.add(skipRec);
+                      continue;
+                  }
                   log_text("Добавлена запись "+tempRQ.get("Код").toString());
                   boolean ex_rq_new = true;
                   HashMap temp2= new HashMap();
@@ -704,7 +804,36 @@ public class SyncLots {
               }
            }
        }
-       log_text("Новых строк " +New_SQL_Data.size()+"   "+ ServerDate.getDB_STR());       
+       log_text("Новых строк " +New_SQL_Data.size()+"   "+ ServerDate.getDB_STR());
+       //**************************************************************************************
+       // Пропущенные дубликаты (строки MSSQL, не добавленные в mySQL из-за совпадения
+       // кода партии + набора номеров с существующей строкой mySQL): предупреждение
+       // в живой лог уже записано построчно; здесь - сводное письмо на почту (main_warning)
+       // и в постоянный журнал, чтобы дубликаты не потерялись молча.
+       //**************************************************************************************
+       if (!skippedDupRows.isEmpty()){
+           StringBuilder skipDetail= new StringBuilder();
+           int shown=0;
+           for (Object rec:skippedDupRows){
+               if (shown>=LOG_DELETE_DETAIL_LIMIT) break;
+               HashMap r=(HashMap)rec;
+               skipDetail.append("MSSQL Код ").append(r.get("Код"))
+                       .append(" | партия ").append(r.get("Lot"))
+                       .append(" | номера [").append(r.get("Numbers")).append("]")
+                       .append(" | извещение ").append(r.get("Извещение"))
+                       .append(" | дубликат mySQL ID ").append(r.get("Дубликат mySQL ID"))
+                       .append("\n");
+               shown++;
+           }
+           if (skippedDupRows.size()>shown){
+               skipDetail.append("... всего пропущено ").append(String.valueOf(skippedDupRows.size()))
+                       .append(", показано ").append(String.valueOf(shown));
+           }
+           warnDupMail("Синхронизация LotRK: пропущено дубликатов при добавлении в mySQL - "
+                   +String.valueOf(skippedDupRows.size()), skipDetail.toString());
+           log_warn("ПРЕДУПРЕЖДЕНИЕ: дубликатов MSSQL не добавлено в mySQL всего "
+                   +String.valueOf(skippedDupRows.size())+" (детали - в письме main_warning и журнале)");
+       }
        result.put("RQ", New_RQ_Data);
        result.put("SQL", New_SQL_Data);
        result.put("UPDATE_SQL", UPDATE_SQL_Data);
