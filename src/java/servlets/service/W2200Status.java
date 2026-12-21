@@ -145,6 +145,15 @@ public class W2200Status {
             }
             // имя без пути: защита от «..» из клиента
             String safeName = new File(fileName).getName();
+            // серийный номер установки: если клиент его прислал (ключ Serial),
+            // а в имени файла его нет (старый клиент) — добавляем в имя:
+            // W2200_76648_20261221_160530.png
+            String serial = nvl(data.get("Serial"));
+            String cleanSerial = serial.replaceAll("[^0-9A-Za-z_-]", "");
+            if (cleanSerial.length() > 0 && safeName.indexOf(cleanSerial) < 0
+                    && safeName.toLowerCase().startsWith("w2200_")) {
+                safeName = "W2200_" + cleanSerial + "_" + safeName.substring(6);
+            }
             File out = new File(folder, safeName);
             FileOutputStream fos = new FileOutputStream(out);
             try {

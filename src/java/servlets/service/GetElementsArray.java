@@ -213,7 +213,10 @@ public class GetElementsArray extends Connect{
           sql=sql+" ";      
         }
     }
-if (!usl.get("Sort").toString().equals("0")){
+// Sort не задан -> не добавляем ORDER BY (раньше usl.get("Sort").toString()
+// падало NullPointerException, если ключ "Sort" не передали)
+Object sortVal = usl.get("Sort");
+if (sortVal != null && !sortVal.toString().equals("0")){
    sql=sql+" Order by ";
      if (DBType.equals("MSSql") || DBType.equals("Access") ){
          sql=sql+"[";   
@@ -413,7 +416,10 @@ public Vector GetDistinctElements (HashMap usl,String ID){
         }
         
     }
-if (!usl.get("Sort").toString().equals("0")){
+// Sort не задан -> не добавляем ORDER BY (раньше usl.get("Sort").toString()
+// падало NullPointerException, если ключ "Sort" не передали)
+Object sortVal = usl.get("Sort");
+if (sortVal != null && !sortVal.toString().equals("0")){
     sql=sql+" Order by ";
      if (DBType.equals("MSSql") || DBType.equals("Access") ){
          sql=sql+"[";   

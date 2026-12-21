@@ -59,6 +59,10 @@
         fields.addElement("FileName");
         HashMap usl = new HashMap();
         usl.put("ID", id.trim());
+        // ВАЖНО: ключ "Sort" обязателен — GetElementsHashMap без него падает
+        // NullPointerException (usl.get("Sort").toString()), запрос молча
+        // ловится в catch и картинка отдаёт 404 (скрин не отображается)
+        usl.put("Sort", "ID");
         Vector rows = tc.GetElementsHashMap(usl, fields, 0, 1);
         if (rows != null && !rows.isEmpty()){
             HashMap r = (HashMap) rows.get(0);
