@@ -91,6 +91,22 @@
   .err .lv { flex:none; display:inline-block; padding:1px 7px; border-radius: 6px; font-size: 9px; font-weight:700; background:#7f1d1d; color:#fecaca; margin-top:1px; }
   .err .d { color:#94a3b8; flex:none; }
   .oknote { font-size: 11px; color:#4ade80; }
+  .w2200 { margin-top: 10px; border-radius: 8px; padding: 8px 10px; background:#0f172a; border:1px solid #334155; }
+  .w2200 .lbl { font-size: 11px; color:#94a3b8; font-weight: 700; margin-bottom: 6px; }
+  .wcam { display:flex; flex-wrap: wrap; gap: 8px; align-items:center; font-size: 12px; color:#94a3b8; margin-top: 4px; }
+  .wcam .wname { color:#e2e8f0; font-weight: 600; }
+  .wcam .st { margin: 0; }
+  .wcam .st.run { background:#14532d; color:#4ade80; }
+  .wcam .st.stop { background:#7f1d1d; color:#fca5a5; }
+  .wcam .st.stale { background:#334155; color:#cbd5e1; }
+  .wcam .temps { color:#94a3b8; }
+  .alm { display:inline-block; padding:1px 8px; border-radius: 6px; font-size: 10px; font-weight:700; }
+  .alm.ok { background:#164e63; color:#67e8f9; }
+  .alm.warning { background:#713f12; color:#fcd34d; }
+  .alm.error { background:#7f1d1d; color:#fecaca; }
+  .wshot { margin-top: 8px; }
+  .wshot a { display:block; border-radius: 6px; overflow:hidden; }
+  .wshot img { display:block; width:100%; height:auto; background:#0f172a; border:0; }
   .acts { margin-top: 12px; }
   .btn { display:inline-block; background:#334155; color:#e2e8f0; border:none; border-radius: 7px; padding: 7px 14px; font-size: 12px; cursor:pointer; text-decoration:none; }
   .btn:hover { background:#0369a1; color:#fff; }
@@ -226,6 +242,70 @@ function syncInfo(i, nowMs) {
   return { cls:'bad', txt:'Синхронизация: нет данных более суток', when: when };
 }
 
+// ===== Модуль «Состояние W2200» (ветка w2200-status-screens) =====
+// Данные: w2200Data.jsp (таблицы w2200_status/w2200_screens на сервере).
+// Карточка установки показывает последнее состояние каждой камеры:
+// «Работаем/Стоим», Set/Actual, тревогу OK/WARNING/ERROR и миниатюру
+// последнего скриншота экрана (клик — полноразмерный PNG w2200Shot.jsp).
+function w2200CamMap(instId){
+  var m = {};
+  if (!W2200 || !W2200.installations) return m;
+  for (var i = 0; i < W2200.installations.length; i++){
+    var inst = W2200.installations[i];
+    if (String(inst.id) !== String(instId)) continue;
+    for (var k = 0; k < (inst.cameras || []).length; k++){
+      m[inst.cameras[k].camera] = inst.cameras[k];
+    }
+  }
+  return m;
+}
+function w2200LastScreen(instId){
+  if (!W2200 || !W2200.screens) return null;
+  for (var i = 0; i < W2200.screens.length; i++){
+    if (String(W2200.screens[i].programId) === String(instId)) return W2200.screens[i];
+  }
+  return null;
+}
+function w2200Html(i){
+  var cams = w2200CamMap(i.id);
+  var keys = [];
+  for (var k in cams) keys.push(k);
+  if (keys.length === 0 && !w2200LastScreen(i.id)) return ''; // нет данных W2200 - блок не показываем
+  var h = '';
+  h += '<div class="w2200"><div class="lbl">Камеры W2200 <a style="color:#7dd3fc;text-decoration:none;font-weight:600" href="w2200.jsp">подробнее &#8599;</a></div>';
+  keys.sort(function(a, b){ return parseInt(a, 10) - parseInt(b, 10); });
+  for (var c = 0; c < keys.length; c++){
+    var cam = cams[keys[c]];
+    var runCls = cam.fresh ? (cam.status === 'RUN' ? 'run' : 'stop') : 'stale';
+    var runTxt = cam.fresh ? (cam.statusRu || cam.status) : 'нет данных';
+    var a = (cam.alarm || 'OK').toUpperCase();
+    var almCls = a === 'ERROR' ? 'error' : (a === 'WARNING' ? 'warning' : 'ok');
+    var s = parseFloat(cam.setTemp), t = parseFloat(cam.actualTemp);
+    var diff = (isNaN(s) || isNaN(t)) ? '' : (Math.abs(s - t)).toFixed(2);
+    h += '<div class="wcam">'
+      + '<span class="wname">Камера ' + esc(keys[c]) + '</span>'
+      + '<span class="st ' + runCls + '">' + esc(runTxt) + '</span>'
+      + '<span class="temps mono">Set ' + (cam.set ? esc(cam.set) : '—') + ' · Actual ' + (cam.actual ? esc(cam.actual) : '—') + (diff ? ' · |Δ| ' + diff : '') + '</span>'
+      + (cam.alarm ? '<span class="alm ' + almCls + '">' + esc(a) + '</span>' : '')
+      + '</div>';
+  }
+  var sc = w2200LastScreen(i.id);
+  if (sc){
+    h += '<div class="wshot"><a href="w2200Shot.jsp?ID=' + encodeURIComponent(sc.id) + '" target="_blank" title="Скриншот экрана установки от ' + esc(sc.dateTime) + '">'
+      + '<img loading="lazy" src="w2200Shot.jsp?ID=' + encodeURIComponent(sc.id) + '&thumb=1" alt="Скриншот W2200"></a></div>';
+  }
+  h += '</div>';
+  return h;
+}
+function loadW2200(){
+  fetch('w2200Data.jsp', { credentials: 'same-origin' })
+    .then(function(r){ return r.json(); })
+    .then(function(d){ W2200 = d; if (DATA) render(DATA); })
+    .catch(function(){ /* модуль недоступен - карточки просто без блока W2200 */ });
+}
+loadW2200();
+setInterval(loadW2200, 30000);
+
 function cardHtml(i, nowMs) {
   var st = statusInfo(i);
   var sy = syncInfo(i, nowMs);
@@ -258,6 +338,7 @@ function cardHtml(i, nowMs) {
     h += '<span class="oknote">Ошибок нет</span>';
   }
   h += '</div>';
+  h += w2200Html(i);
   h += '<div class="acts">';
   if (i.webUrl) {
     h += '<a class="btn webbtn" data-url="' + esc(i.webUrl) + '" href="' + esc(i.webUrl) + '" target="_blank" rel="noopener"' +

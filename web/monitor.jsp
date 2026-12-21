@@ -339,6 +339,10 @@
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
                         ПСИ — Установки
                     </a>
+                    <a class="btn btn-ghost" href="w2200.jsp" title="Состояние установки W2200: камеры, температуры, скриншоты">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="m12 17 0 4"/></svg>
+                        Состояние W2200
+                    </a>
                     <button class="btn btn-ghost" type="button" id="autoBtn">
                         Автообновление: выкл
                     </button>

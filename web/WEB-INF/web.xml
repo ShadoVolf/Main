@@ -449,6 +449,10 @@
         <servlet-class>servlets.service.Servlet.Ajax.Log_Servlet</servlet-class>
     </servlet>
     <servlet>
+        <servlet-name>UploadScreenShot</servlet-name>
+        <servlet-class>servlets.service.Servlet.Ajax.UploadScreenShot</servlet-class>
+    </servlet>
+    <servlet>
         <servlet-name>LoadOptions</servlet-name>
         <servlet-class>servlets.programs.Servlet.Ajax.LoadOptions</servlet-class>
     </servlet>
@@ -1191,6 +1195,10 @@
     <servlet-mapping>
         <servlet-name>ErrorLog_Servlet</servlet-name>
         <url-pattern>/ErrorLog_Servlet</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>UploadScreenShot</servlet-name>
+        <url-pattern>/UploadScreenShot</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
         <servlet-name>getProgramID</servlet-name>
