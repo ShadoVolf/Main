@@ -168,9 +168,13 @@ while (it.hasNext()){
         isTableExist=true;
     }
     else {   
+        // ИЗМЕНЕНО (22.12.2026, по требованию): отсутствующая на slave таблица
+        // создается по скрипту create из реестра sql_db_tables (имя БД
+        // совпадает с основным сервером). Имя НЕ приводится к нижнему регистру:
+        // таблица создается с исходным именем, а на Linux MySQL имена таблиц
+        // чувствительны к регистру - приведение ломало последующие запросы
         if (db.CreateTableIfNotExist(TableName,SlaveServer,"sql_db_tables")){
           log_text("Создана Таблица ["+TableName+"] ");  
-          TableName=CurrentTable.get("Table_Name").toString().toLowerCase();
           isTableExist=true;
         }
         else {
@@ -182,7 +186,12 @@ while (it.hasNext()){
         String ServerNumber="1";
         try {
             CurrentTable=db.TestTable(CurrentTable.get("Table_Name").toString(),SlaveServer, MainServer, ControlServer);// Проверяем состояние синхронизации таблицы
-            ServerNumber=db.getSlaveServerN(TableName, SlaveServer, ControlServer);
+            // ИЗМЕНЕНО (22.12.2026, по требованию): номер сервера определяется
+            // по результату TestTable (в нем уже закреплен Server1..3_Name).
+            // Раньше поиск шел по TableName, который мог быть приведен к нижнему
+            // регистру и не находился в bd_sync_tables - таблица пропускалась
+            // с "не привязана к серверу", а результаты проверки не сохранялись
+            ServerNumber=db.getSlaveServerN(CurrentTable, SlaveServer);
         } catch (SQLException ex) {
             // УСИЛЕНО: раньше исключение глушилось (только журнал JVM) -
             // CurrentTable оставался без статуса и таблица молча пропускалась

@@ -750,6 +750,19 @@
                незамеченными и никогда не синхронизировались. */
             j.append(",\"tables\":[");
             BDService db = new BDService("mySql");
+            /* ДОБАВЛЕНО (22.12.2026, по требованию): перед проверкой закрепляем
+               колонки Server1..Server3 в bd_sync_tables за активными серверами
+               сканирования (серверы из списка slave_servers_list); если в строке
+               серверов БОЛЬШЕ, чем активных (сервер убран/недоступен), - данные
+               лишних колонок СТИРАЮТСЯ. Без этого TestTable не находил сервер
+               по номеру колонки, и результаты проверки (в т.ч. для СЕРВЕРА 1)
+               не сохранялись в bd_sync_tables */
+            try {
+                db.normalizeServerColumns(control, slaveList);
+            } catch (Throwable exNorm) {
+                SyncProgress.error(SyncLogHub.MYSQL, "проверка статуса",
+                        "закрепление колонок серверов bd_sync_tables: " + exNorm.toString());
+            }
             ArrayList structTables = new ArrayList();
             try {
                 structTables = db.getTablesNames(mainS);
@@ -857,40 +870,55 @@
                    репликации): TestTable обновляет bd_sync_tables и возвращает
                    фактический процент синхронизации */
                 try {
-                    HashMap res = null;
+                    HashMap res = new HashMap();
                     /* ДОБАВЛЕНО: индикация текущей таблицы в панели прогресса -
                        пользователь видит, на какой таблице идет проверка прямо
                        сейчас (раньше окно молча висело на "пересчёт статуса...") */
                     SyncProgress.set(SyncLogHub.MYSQL, "проверка статуса", tableRows.size()>0?i*100/tableRows.size():0,
                             "проверка таблицы ["+name+"] ("+String.valueOf(i+1)+"/"+String.valueOf(tableRows.size())+")");
+                    /* ИЗМЕНЕНО (22.12.2026, по требованию): результаты проверки
+                       СОБИРАЮТСЯ по ВСЕМ серверам (раньше в res оставался только
+                       ПОСЛЕДНИЙ слейв - статусы остальных серверов, включая
+                       сервер 1, в окне проверки не показывались) */
                     for (int sl = 0; sl < slaveList.size(); sl++) {
                         HashMap slave = (HashMap) slaveList.get(sl);
-                        res = db.TestTable(name, slave, mainS, control);
+                        HashMap r1 = db.TestTable(name, slave, mainS, control);
+                        if (r1 != null && !r1.isEmpty()) { res.putAll(r1); }
                     }
                     String status = "0", kind = "err";
-                    if (res != null && !res.isEmpty()) {
-                        /* статус последнего проверенного слейва */
-                        for (int sN = 3; sN >= 1; sN--) {
+                    if (!res.isEmpty()) {
+                        /* общий статус таблицы - МИНИМАЛЬНЫЙ по всем серверам
+                           (таблица считается синхронизированной, только если
+                           ВСЕ серверы на 100%) */
+                        double minStatus = -1;
+                        for (int sN = 1; sN <= 3; sN++) {
                             Object v = res.get("Server" + sN + "_Sync_Status");
-                            if (v != null) { status = nv(v); break; }
+                            if (v == null || nv(v).length() == 0) continue;
+                            double d;
+                            try { d = Double.parseDouble(nv(v).replace(",", ".")); }
+                            catch (NumberFormatException ne) { continue; }
+                            if (minStatus < 0 || d < minStatus) { minStatus = d; }
                         }
-                        double d;
-                        try { d = Double.parseDouble(status.replace(",", ".")); }
-                        catch (NumberFormatException ne) { d = -1; }
-                        if (d >= 100) { kind = "ok"; okTables++; }
-                        else if (d >= 0) { kind = "part"; partTables++; }
-                        else { kind = "err"; errTables++; }
+                        if (minStatus >= 100) {
+                            status = (minStatus == Math.rint(minStatus)) ? String.valueOf((long) minStatus) : String.valueOf(minStatus);
+                            kind = "ok"; okTables++;
+                        } else if (minStatus >= 0) {
+                            status = (minStatus == Math.rint(minStatus)) ? String.valueOf((long) minStatus) : String.valueOf(minStatus);
+                            kind = "part"; partTables++;
+                        } else {
+                            kind = "err"; errTables++;
+                        }
                     } else {
                         errTables++;
                     }
                     j.append("{\"name\":\"").append(jesc(name))
-                      .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(res == null ? nv(r.get("SyncType")) : nv(res.get("SyncType"))))
-                      .append("\",\"rows\":\"").append(jesc(res == null ? "" : nv(res.get("Row_Count"))))
-                      .append("\",\"updated\":\"").append(jesc(res == null ? "" : nv(res.get("Update_Time"))))
+                      .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(res.isEmpty() ? nv(r.get("SyncType")) : nv(res.get("SyncType"))))
+                      .append("\",\"rows\":\"").append(jesc(res.isEmpty() ? "" : nv(res.get("Row_Count"))))
+                      .append("\",\"updated\":\"").append(jesc(res.isEmpty() ? "" : nv(res.get("Update_Time"))))
                       .append("\",\"status\":\"").append(jesc(status)).append("%\",\"statusKind\":\"").append(kind).append("\"");
                     for (int sN = 1; sN <= 3; sN++) {
                         j.append(",\"s").append(sN).append("\":\"")
-                          .append(jesc(res == null ? serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status")))
+                          .append(jesc(res.isEmpty() ? serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status")))
                                   : serverBrief(nv(res.get("Server" + sN + "_Name")), nv(res.get("Server" + sN + "_Sync_Status"))))).append("\"");
                     }
                     j.append("}");

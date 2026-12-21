@@ -114,6 +114,18 @@ public class DB_Sync implements Runnable{
     public ArrayList getTablesData(HashMap MainServer, HashMap ControlServer, ArrayList SlaveServers, ArrayList TableData) throws SQLException{
         ArrayList logT= new ArrayList();
         BDService db=new BDService("mySql");
+        // ДОБАВЛЕНО (22.12.2026, по требованию): перед проверкой закрепляем
+        // колонки Server1..Server3 в bd_sync_tables за АКТИВНЫМИ серверами
+        // сканирования (все серверы из списка slave-серверов); если в строке
+        // серверов БОЛЬШЕ, чем активных, - данные лишних (Server{k} при
+        // k > числа активных) СТИРАЮТСЯ. Без этого TestTable по номеру колонки
+        // мог не найти сервер, а результаты проверки (в т.ч. для сервера 1)
+        // не сохранялись в bd_sync_tables
+        try {
+            db.normalizeServerColumns(ControlServer, SlaveServers);
+        } catch (Throwable exNorm) {
+            log_text("ВНИМАНИЕ: закрепление колонок серверов в bd_sync_tables не выполнено: "+exNorm.toString());
+        }
         ArrayList Main_TablesNames=db.getTablesNames(MainServer);
         int totalTables=Main_TablesNames.size();
         int doneTables=0;
@@ -140,7 +152,7 @@ public class DB_Sync implements Runnable{
                             if (CurrentTable.size()>0){
                                     TableData.add(CurrentTable);
                                     log_text("*** "+CurrentTable.get("Table_Name").toString()+"*** Синхронизация "+CurrentTable.get("SyncType").toString()+"  Статус сихронизации "+
-                                            CurrentTable.get("Server1_Sync_Status").toString()+" Обновлена "+
+                                            (CurrentTable.get("Server1_Sync_Status")==null?"?":CurrentTable.get("Server1_Sync_Status").toString())+" Обновлена "+
                                             CurrentTable.get("Update_Time").toString()+ "  Размер "+CurrentTable.get("Row_Count").toString()+" строк");
                                     Table tt = new Table();
                                     tt.print_table(CurrentTable);

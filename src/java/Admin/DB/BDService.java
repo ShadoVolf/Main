@@ -183,6 +183,20 @@ public class BDService extends Connect{
        System.gc();
     }
     /**
+     * ДОБАВЛЕНО (22.12.2026): безопасное чтение процента синхронизации таблицы
+     * для сервера server_N из данных bd_sync_tables (null/пусто/нечисло -> 0,
+     * запятая как разделитель). Раньше Double.valueOf(null.toString()) падал NPE.
+     */
+    private double parseSyncStatus(HashMap CurrentTable, String server_N){
+        Object v=CurrentTable.get("Server"+server_N+"_Sync_Status");
+        if (v==null || v.toString().isEmpty()){ return 0; }
+        try {
+            return Double.valueOf(v.toString().replace(",", "."));
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+    /**
      * Проводит сихронизацию таблиц на двух серверах с наличием BLOB полей в таблице
      * @param MainServer - Основной сервер
      * @param ControlServer Контрольный сервер
@@ -275,10 +289,21 @@ public class BDService extends Connect{
         String server_N=getSlaveServerN(CurrentTable, SlaveServer);
             setLog("Начата полная синхронизация таблицы "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
             long start = System.currentTimeMillis();
-            double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
+            double SyncStatus=parseSyncStatus(CurrentTable, server_N);
             boolean sync;
-            sync = SyncStatus<100 || SyncStatus>100.1;
+            // ИЗМЕНЕНО (22.12.2026): порог >100 (было >100.1) - статус выше 100%
+            // означает лишние данные на Slave, таблица переписывается полностью
+            sync = SyncStatus<100 || SyncStatus>100;
             if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
+                // ДОБАВЛЕНО (22.12.2026, по требованию): процент синхронизации
+                // БОЛЬШЕ 100% - на Slave больше данных, чем на основном (лишние/
+                // устаревшие строки), инкрементальное добавление их не уберет -
+                // используется ПОЛНАЯ синхронизация: все данные на slave
+                // СТИРАЮТСЯ и записываются заново с основного сервера
+                if (SyncStatus>100){
+                    setLog("Статус таблицы ["+CurrentTable.get("Table_Name").toString()+"] "+String.valueOf(SyncStatus)+"% (>100%) - используется ПОЛНАЯ синхронизация (данные slave стираются и записываются с основного сервера)");
+                    return makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
+                }
                 try {
  //***********************************************************************************************************************
  //Устанавливаем статус таблицы в синхронизацию WORK=1
@@ -352,10 +377,19 @@ public class BDService extends Connect{
         String server_N=getSlaveServerN(CurrentTable, SlaveServer);
             setLog("Начата синхронизация таблицы c добавлением по индексу"+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
             long start = System.currentTimeMillis();
-            double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
+            double SyncStatus=parseSyncStatus(CurrentTable, server_N);
             boolean sync;
-            sync = SyncStatus<100 || SyncStatus>100.1;
+            // ИЗМЕНЕНО (22.12.2026): порог >100 (было >100.1)
+            sync = SyncStatus<100 || SyncStatus>100;
             if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
+                // ДОБАВЛЕНО (22.12.2026, по требованию): статус БОЛЬШЕ 100% - на
+                // Slave больше данных, чем на основном (лишние/устаревшие строки);
+                // добавление строк их не уберет - ПОЛНАЯ синхронизация: данные
+                // slave стираются и записываются заново с основного сервера
+                if (SyncStatus>100){
+                    setLog("Статус таблицы ["+CurrentTable.get("Table_Name").toString()+"] "+String.valueOf(SyncStatus)+"% (>100%) - используется ПОЛНАЯ синхронизация (данные slave стираются и записываются с основного сервера)");
+                    return makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
+                }
                 try {
  //***********************************************************************************************************************
  //Устанавливаем статус таблицы в синхронизацию WORK=1
@@ -422,12 +456,11 @@ public class BDService extends Connect{
                     System.out.println();
   
                     }
-                    //Прверяем статус синхронизации
-                 HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
-                 SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
-                  if (SyncStatus>100.5){
-                        clearTable(MainServer, SlaveServer, C_Table,TableName, 500, PrimaryIndex);  
-                    }   
+                    // ИЗМЕНЕНО (22.12.2026, по требованию): повторная проверка
+                    // статуса и отдельная чистка лишних строк (clearTable при
+                    // статусе >100.5) убраны - при статусе >100% метод теперь
+                    // целиком переключается на ПОЛНУЮ синхронизацию (стирание
+                    // всех данных slave и запись с основного сервера)
   //*********************************************************************************************************************
  //Снимаем статус синхронизации и изменяем данные на таблицу
  //*********************************************************************************************************************
@@ -468,10 +501,19 @@ public class BDService extends Connect{
         String server_N=getSlaveServerN(CurrentTable, SlaveServer);
             setLog("Начата синхронизация таблицы с проверкой содержимого "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
             long start = System.currentTimeMillis();
-            double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
+            double SyncStatus=parseSyncStatus(CurrentTable, server_N);
             boolean sync;
-            sync = SyncStatus<100 || SyncStatus>100 || CurrentTable.get("Force").equals("1");
+            sync = SyncStatus<100 || SyncStatus>100 || "1".equals(CurrentTable.get("Force"));
             if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
+                // ДОБАВЛЕНО (22.12.2026, по требованию): статус БОЛЬШЕ 100% - на
+                // Slave больше данных, чем на основном (лишние/устаревшие строки);
+                // ПОЛНАЯ синхронизация: данные slave стираются и записываются
+                // заново с основного сервера (построчная проверка содержимого
+                // лишние строки не удаляет)
+                if (SyncStatus>100){
+                    setLog("Статус таблицы ["+CurrentTable.get("Table_Name").toString()+"] "+String.valueOf(SyncStatus)+"% (>100%) - используется ПОЛНАЯ синхронизация (данные slave стираются и записываются с основного сервера)");
+                    return makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
+                }
                 try {
  //***********************************************************************************************************************
  //Устанавливаем статус таблицы в синхронизацию WORK=1
@@ -592,13 +634,10 @@ public class BDService extends Connect{
                         System.out.print(ConsoleColors.RESET);
                         System.out.println(); 
   //*********************************************************************************************************************
-  //Прверяем статус синхронизации
-  HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
-  SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
-  /*if (SyncStatus>100.05){
-      clearTable(MainServer, SlaveServer, C_Table,TableName, BlockSize, PrimaryIndex);  
-  }
-  */
+  // ИЗМЕНЕНО (22.12.2026, по требованию): повторная проверка статуса и чистка
+  // лишних строк (clearTable) убраны - при статусе >100% метод целиком
+  // переключается на ПОЛНУЮ синхронизацию (стирание данных slave и запись
+  // с основного сервера), после которой статус всегда 100
   //*********************************************************************************************************************
   //*********************************************************************************************************************
  //Снимаем статус синхронизации и изменяем данные на таблицу
@@ -740,6 +779,16 @@ public class BDService extends Connect{
             ArrayList InsertData = new ArrayList();
             ArrayList Updatedata = new ArrayList();
             String server_N=getSlaveServerN(CurrentTable, SlaveServer);
+            // ДОБАВЛЕНО (22.12.2026, по требованию): процент синхронизации
+            // БОЛЬШЕ 100% - на Slave больше данных, чем на основном (лишние/
+            // устаревшие строки); построчная проверка значений их не удаляет -
+            // используется ПОЛНАЯ синхронизация: данные slave СТИРАЮТСЯ
+            // полностью и записываются заново с основного сервера
+            double SyncStatusEarly=parseSyncStatus(CurrentTable, server_N);
+            if (SyncStatusEarly>100){
+                setLog("Статус таблицы ["+CurrentTable.get("Table_Name").toString()+"] "+String.valueOf(SyncStatusEarly)+"% (>100%) - используется ПОЛНАЯ синхронизация (данные slave стираются и записываются с основного сервера)");
+                return makeFullSync(MainServer, ControlServer, SlaveServer, CurrentTable, TableName);
+            }
             setLog("Начата синхронизация таблицы c проверкой значений "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.getDB_STR());
             long start = System.currentTimeMillis();
             setLog("Устанавливаем статус занято на таблицу "+TableName +"  "+ServerDate.getDB_STR());
@@ -782,12 +831,11 @@ public class BDService extends Connect{
                 st.UpdatePR(usl, update,null);
             }
             
-            //Прверяем статус синхронизации
-        HashMap C_Table = TestTable(TableName,SlaveServer, MainServer, ControlServer);
-        double SyncStatus = Double.valueOf(C_Table.get("Server"+server_N+"_Sync_Status").toString());
-            if (SyncStatus>100.2){
-                 clearTable(MainServer, SlaveServer, C_Table,TableName, 500, PrimaryIndex);  
-             }
+            // ИЗМЕНЕНО (22.12.2026, по требованию): повторная проверка статуса
+            // и отдельная чистка лишних строк (clearTable при статусе >100.2)
+            // убраны - при статусе >100% метод теперь целиком переключается на
+            // ПОЛНУЮ синхронизацию в самом начале (стирание всех данных slave и
+            // запись с основного сервера)
             
             
           long stop = System.currentTimeMillis()-start;
@@ -1003,9 +1051,12 @@ public class BDService extends Connect{
             String server_N=getSlaveServerN(CurrentTable, SlaveServer);
             setLog("Начата полная синхронизация таблицы "+CurrentTable.get("Table_Name").toString()+"  "+ServerDate.get());
             long start = System.currentTimeMillis();
-            double SyncStatus=Double.valueOf(CurrentTable.get("Server"+server_N+"_Sync_Status").toString());
+            double SyncStatus=parseSyncStatus(CurrentTable, server_N);
             boolean sync;
-            sync = SyncStatus<100 || SyncStatus>100.1 || CurrentTable.get("Force").equals("1");
+            // ИЗМЕНЕНО (22.12.2026): порог >100 (было >100.1) - статус выше 100%
+            // означает лишние данные на Slave, всегда выполняется полная
+            // перезапись таблицы с основного сервера
+            sync = SyncStatus<100 || SyncStatus>100 || "1".equals(CurrentTable.get("Force"));
             if (CurrentTable.get("Sync").toString().equals("1") & sync){ // Проверяем разрешена ли синхронизация таблицы
                 
   //***********************************************************************************************************************
@@ -1281,7 +1332,7 @@ public class BDService extends Connect{
            setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
            String roundedNumber; // Получаем статус синхронизации таблицы;
            if (SlaveServerTables.contains(Table) || SlaveServerTables.contains(Table.toLowerCase())){
-               if (result.get("SyncType").equals("AddRowsIndex")){
+               if ("AddRowsIndex".equals(result.get("SyncType"))){
                  roundedNumber=getTableSyncStatusByIndex(Table,countRows,SlaveServer, MainServer);  
                }
                else {
@@ -1300,7 +1351,33 @@ public class BDService extends Connect{
             result.put("Server"+String.valueOf(Count)+"_Last_Sync_Time",Update_Time);
            }
            else {
-                 result.put("Server"+String.valueOf(Count)+"_Sync_Status", "0");
+                 // ДОБАВЛЕНО (22.12.2026, по требованию): таблицы НЕТ на slave -
+                 // создаем ее ПО СКРИПТУ CREATE (реестр sql_db_tables, запасной
+                 // источник - структура основного сервера; имя БД совпадает с
+                 // основным сервером), чтобы проверка/синхронизация не падали
+                 // на отсутствии таблицы. Раньше просто писался статус 0, а при
+                 // синхронизации сыпались ошибки отсутствия таблицы.
+                 boolean created=false;
+                 try {
+                     created=createSlaveTableFromRegistry(Table, SlaveServer, MainServer);
+                 } catch (Throwable exCreate) {
+                     setLog("ОШИБКА (скрыта) создания таблицы ["+Table+"] на сервере "+SlaveServer.get("IP").toString()+": "+exCreate.getClass().getSimpleName());
+                 }
+                 if (created){
+                     try {
+                         roundedNumber = "AddRowsIndex".equals(result.get("SyncType"))
+                                 ? getTableSyncStatusByIndex(Table,countRows,SlaveServer, MainServer)
+                                 : getTableSyncStatus(Table,countRows,SlaveServer);
+                     } catch (Throwable exSt) {
+                         roundedNumber=null;
+                     }
+                     if (roundedNumber==null){ roundedNumber="0"; }
+                 }
+                 else {
+                     roundedNumber="0";
+                 }
+                 result.put("Server"+String.valueOf(Count)+"_Sync_Status", roundedNumber.replace(",", "."));
+                 result.put("Server"+String.valueOf(Count)+"_Last_Sync_Time", "0");
            }
            }
            catch (Throwable exSrv) {
@@ -1369,6 +1446,15 @@ public class BDService extends Connect{
 //Получаем данные на таблицу для  Slave 
  //***************************************************************************
             String serverNumber=getSlaveServerN(Table,SlaveServer,ControlServer); 
+            // ДОБАВЛЕНО (22.12.2026, по требованию): сервер еще не закреплен за
+            // колонкой Server1..Server3 (НОВАЯ таблица или изменился состав
+            // серверов) - закрепляем за первой свободной колонкой. Раньше номер
+            // оставался null, результат писался в несуществующие колонки
+            // "Servernull_*", UPDATE bd_sync_tables падал с SQL-ошибкой, и
+            // данные проверки (в т.ч. для СЕРВЕРА 1) не сохранялись вовсе
+            if (serverNumber==null){
+                serverNumber=bindSlaveServerToFreeSlot(table, SlaveServer, ControlServer);
+            }
             // ДОБАВЛЕНО (21.12.2026, по требованию): ошибка проверки сервера
             // прячется (без стека в catalina.out), таблица пересоздается
             // заново с использованием основного сервера
@@ -1376,15 +1462,29 @@ public class BDService extends Connect{
             long ts=System.currentTimeMillis();
             setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString());
             try {
-              if (result.get("SyncType").equals("AddRowsIndex")){
+              if ("AddRowsIndex".equals(result.get("SyncType"))){
                  roundedNumber=getTableSyncStatusByIndex(Table,countRows,SlaveServer, MainServer);  
                }
                else {
                  roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
                }
-            // ДОБАВЛЕНО: таблица отсутствует на Slave -> getTableSyncStatus вернул
-            // null (раньше NPE на roundedNumber.replace обрывал проверку таблицы)
-            if (roundedNumber==null){ roundedNumber="0"; }
+            // ДОБАВЛЕНО (22.12.2026, по требованию): таблицы нет на Slave
+            // (getTableSyncStatus* вернул null) - СОЗДАЕМ ее по скрипту create
+            // (реестр sql_db_tables, запасной источник - структура основного
+            // сервера) и пересчитываем статус. Имя БД на slave совпадает с
+            // основным сервером, поэтому проверка наличия перед созданием
+            // исключает ошибки отсутствия таблицы при сканировании новых таблиц
+            if (roundedNumber==null){
+                setLog("Таблица ["+Table+"] отсутствует на сервере "+SlaveServer.get("IP").toString()+" - создается по скрипту create");
+                if (createSlaveTableFromRegistry(Table, SlaveServer, MainServer)){
+                    try {
+                        roundedNumber=getTableSyncStatus(Table,countRows,SlaveServer);
+                    } catch (Throwable exSt) {
+                        roundedNumber=null;
+                    }
+                }
+                if (roundedNumber==null){ roundedNumber="0"; }
+            }
             result.put("Server"+serverNumber+"_Sync_Status", roundedNumber.replace(",", "."));
             String Update_Time=getTableLastUpdate(Table,SlaveServer);
             setLog("Проверка таблицы ["+Table+"]: сервер "+SlaveServer.get("IP").toString()+" статус "+roundedNumber+" ("+String.valueOf(System.currentTimeMillis()-ts)+" мс)");
@@ -1412,10 +1512,18 @@ public class BDService extends Connect{
   
            result.put("Server"+serverNumber+"_Name", SlaveServer.get("IP").toString());
            
-       HashMap usl = new HashMap();
-       usl.put("Table_Name", table);
-       SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
-       st.update(usl, result);
+       // ДОБАВЛЕНО: свободной колонки не нашлось (Server1..Server3 заняты
+       // другими серверами) - сохранять результаты некуда, пишем предупреждение
+       // вместо падения с несуществующими колонками "Servernull_*"
+       if (serverNumber!=null){
+           HashMap usl = new HashMap();
+           usl.put("Table_Name", table);
+           SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
+           st.update(usl, result);
+       }
+       else {
+           setLog("ВНИМАНИЕ: сервер "+SlaveServer.get("IP").toString()+" не закреплен за колонкой Server1..3 в bd_sync_tables - результаты проверки таблицы ["+Table+"] по этому серверу не сохранены");
+       }
        }
        setLog("Проверка таблицы ["+Table+"] завершена ("+String.valueOf(System.currentTimeMillis()-t0)+" мс)");
      return result;  
@@ -1601,6 +1709,174 @@ public class BDService extends Connect{
        return added;
    }
 
+  /**
+   * ДОБАВЛЕНО (22.12.2026, по требованию): закрепляет колонки Server1..Server3
+   * таблицы bd_sync_tables за АКТИВНЫМИ серверами сканирования (список
+   * серверов, на которых запускается проверка). Колонка Server{k} получает
+   * имя k-го активного сервера; если в строке серверов БОЛЬШЕ, чем активных
+   * (сервер убран/недоступен), данные лишних колонок СТИРАЮТСЯ
+   * (имя, статус, времена). При перезакреплении колонки на другой сервер
+   * ее статус сбрасывается в 0 - старый статус относился к другому серверу.
+   * Вызывается в начале сканирования (DB_Sync.getTablesData и страница
+   * проверки статуса syncData.jsp), поэтому TestTable по номеру колонки
+   * всегда находит свой сервер.
+   * @param ControlServer - контрольный сервер (bd_sync_tables)
+   * @param ActiveServers - список активных серверов сканирования (HashMap с полем IP)
+   */
+   public void normalizeServerColumns(HashMap ControlServer, ArrayList ActiveServers){
+       if (ActiveServers==null){ return; }
+       ArrayList<String> ips=new ArrayList<String>();
+       for (Object srv:ActiveServers){
+           HashMap s=(HashMap)srv;
+           if (s.get("IP")!=null && !ips.contains(s.get("IP").toString())){
+               ips.add(s.get("IP").toString());
+           }
+       }
+       if (ips.isEmpty()){ return; }
+       if (ips.size()>3){
+           setLog("ВНИМАНИЕ: активных серверов сканирования больше 3 ("+String.valueOf(ips.size())+") - в bd_sync_tables есть только колонки Server1..Server3");
+       }
+       int rebound=0;
+       int erased=0;
+       try {
+           GetElementsArray t = new GetElementsArray("mySql","bd_sync_tables",ControlServer);
+           HashMap uslAll = new HashMap();
+           uslAll.put("Sort", "ID");
+           ArrayList rows=t.GetArray(uslAll, null, 0, 0);
+           SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
+           for (Object rec:rows){
+               HashMap row=(HashMap)rec;
+               String tname=row.get("Table_Name")==null?"":row.get("Table_Name").toString();
+               if (tname.isEmpty()){ continue; }
+               HashMap upd=new HashMap();
+               for (int k=1;k<=3;k++){
+                   String cur=row.get("Server"+k+"_Name")==null?"":row.get("Server"+k+"_Name").toString();
+                   if (cur.equals("0")){ cur=""; } // NULL прочитан как "0"
+                   String desired = k<=ips.size()? ips.get(k-1) : "";
+                   if (!desired.equals(cur)){
+                       upd.put("Server"+k+"_Name", desired);
+                       upd.put("Server"+k+"_Sync_Status", desired.isEmpty()?"":"0");
+                       upd.put("Server"+k+"_Last_Sync_Time", "");
+                       upd.put("Server"+k+"_Sync_Time", "");
+                       if (desired.isEmpty()){ erased++; } else { rebound++; }
+                   }
+               }
+               if (!upd.isEmpty()){
+                   HashMap uslRow=new HashMap();
+                   uslRow.put("Table_Name", tname);
+                   try {
+                       st.update(uslRow, upd);
+                   } catch (SQLException exRow) {
+                       setLog("ВНИМАНИЕ: нормализация колонок серверов таблицы ["+tname+"] не выполнена: "+exRow.getClass().getSimpleName());
+                   }
+               }
+           }
+           if (rebound>0 || erased>0){
+               setLog("bd_sync_tables: колонки Server1..3 закреплены за активными серверами ("+String.valueOf(ips.size())+"): перезакреплено "+String.valueOf(rebound)+", стерто лишних "+String.valueOf(erased));
+           }
+       }
+       catch (Throwable ex) {
+           setLog("ВНИМАНИЕ: нормализация колонок серверов bd_sync_tables не выполнена: "+ex.getClass().getSimpleName());
+       }
+   }
+
+  /**
+   * ДОБАВЛЕНО (22.12.2026, по требованию): закрепляет сервер за первой
+   * СВОБОДНОЙ колонкой Server1..Server3 в bd_sync_tables (для таблицы).
+   * Причина: у НОВЫХ таблиц (только что добавленных в bd_sync_tables) колонки
+   * Server*_Name пустые, getSlaveServerN возвращал null, и результаты
+   * проверки писались в несуществующие колонки "Servernull_*" - UPDATE падал
+   * с SQL-ошибкой, и данные проверки (в т.ч. для СЕРВЕРА 1) вообще не
+   * сохранялись в таблице.
+   * @param table - имя таблицы (строка bd_sync_tables)
+   * @param SlaveServer - закрепляемый сервер
+   * @param ControlServer - контрольный сервер (bd_sync_tables)
+   * @return номер колонки "1".."3" или null, если свободной колонки нет
+   */
+   private String bindSlaveServerToFreeSlot(String table, HashMap SlaveServer, HashMap ControlServer){
+       String result=null;
+       try {
+           GetElementByID t = new GetElementByID("mySql","bd_sync_tables",ControlServer);
+           HashMap row=t.getRowHash(table,"Table_Name", null);
+           for (int k=1;k<=3;k++){
+               String cur=row.get("Server"+k+"_Name")==null?"":row.get("Server"+k+"_Name").toString();
+               if (cur.isEmpty() || cur.equals("0")){ // NULL читается как "0"
+                   SaveIntoBase st=new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
+                   HashMap usl=new HashMap();
+                   usl.put("Table_Name", table);
+                   HashMap data=new HashMap();
+                   data.put("Server"+k+"_Name", SlaveServer.get("IP").toString());
+                   st.update(usl, data);
+                   setLog("Сервер "+SlaveServer.get("IP").toString()+" закреплен за колонкой Server"+String.valueOf(k)+" таблицы ["+table+"]");
+                   result=String.valueOf(k);
+                   break;
+               }
+           }
+       }
+       catch (Throwable ex) {
+           setLog("ВНИМАНИЕ: не удалось закрепить сервер "+SlaveServer.get("IP").toString()+" за колонкой bd_sync_tables: "+ex.getClass().getSimpleName());
+       }
+       return result;
+   }
+
+  /**
+   * ДОБАВЛЕНО (22.12.2026, по требованию): создает ОТСУТСТВУЮЩУЮ таблицу на
+   * вторичном (slave) сервере по скрипту create ДО проверки/синхронизации -
+   * чтобы проверка статуса и репликация не падали на отсутствии таблицы.
+   * Имя базы данных на slave совпадает с основным сервером, поэтому скрипт
+   * create выполняется в текущей базе подключения slave-сервера.
+   * Порядок: 1) скрипт из реестра sql_db_tables (Create + необязательные
+   * Data-скрипты); 2) если строки в реестре нет - структура берется с
+   * ОСНОВНОГО сервера (SHOW CREATE TABLE). Ошибки не прерывают проверку -
+   * одна строка в лог.
+   * @param Table - имя таблицы (как на основном сервере)
+   * @param SlaveServer - сервер, на котором создается таблица
+   * @param MainServer - основной сервер (запасной источник структуры)
+   * @return TRUE если таблица существует/создана на slave
+   */
+   public boolean createSlaveTableFromRegistry(String Table, HashMap SlaveServer, HashMap MainServer){
+       String CleanName=Table.replace("`", "").replace("'", "");
+       try {
+           // 1. скрипт create из реестра sql_db_tables
+           if (CreateTableIfNotExist(CleanName, SlaveServer, "sql_db_tables")){
+               setLog("Таблица ["+CleanName+"] создана на сервере "+SlaveServer.get("IP").toString()+" по скрипту create (sql_db_tables)");
+               return true;
+           }
+           // CreateTableIfNotExist возвращает false и когда таблица УЖЕ есть
+           ArrayList SlaveServerTables=getTablesNames(SlaveServer);
+           if (SlaveServerTables.contains(CleanName) || SlaveServerTables.contains(CleanName.toLowerCase())){
+               return true;
+           }
+           // 2. в реестре нет строки - структура с ОСНОВНОГО сервера
+           String createSql=null;
+           try (Connection mbase = Connect.getConnection("mySql", MainServer); Statement mst = mbase.createStatement()) {
+               mst.setQueryTimeout(QUERY_TIMEOUT_SEC);
+               try (ResultSet rs = mst.executeQuery("SHOW CREATE TABLE `"+CleanName+"`")) {
+                   if (rs.next()){
+                       createSql=rs.getString(2);
+                   }
+               }
+           }
+           if (createSql!=null && createSql.length()>0){
+               // имя базы из DDL убираем - создаем в текущей базе slave (имя БД совпадает с основным сервером)
+               createSql=createSql.replaceFirst("(?i)CREATE\\s+TABLE\\s+`?[A-Za-z0-9_$]+`?\\.", "CREATE TABLE ");
+               try (Connection base = Connect.getConnection("mySql", SlaveServer); Statement st = base.createStatement()) {
+                   st.setQueryTimeout(QUERY_TIMEOUT_SEC);
+                   st.execute(createSql);
+               }
+               setLog("Таблица ["+CleanName+"] создана на сервере "+SlaveServer.get("IP").toString()+" по структуре основного сервера "+MainServer.get("IP").toString());
+               return true;
+           }
+           setLog("ВНИМАНИЕ: таблица ["+CleanName+"] не создана на сервере "+SlaveServer.get("IP").toString()+" - нет скрипта в sql_db_tables и структуры на основном сервере");
+           return false;
+       }
+       catch (Throwable ex) {
+           // ОШИБКУ ПРЯЧЕМ: одна строка в лог, проверка продолжается
+           setLog("ОШИБКА (скрыта) создания таблицы ["+CleanName+"] на сервере "+SlaveServer.get("IP").toString()+": "+ex.getClass().getSimpleName());
+           return false;
+       }
+   }
+
    
    
   /**
@@ -1618,10 +1894,18 @@ public class BDService extends Connect{
        HashMap Table_Options=t1.getRowHash(table,"Table_Name", null); // получаем сохраненные данные о таблице если есть.
        SaveIntoBase st = new SaveIntoBase("mySql","bd_sync_tables",ControlServer);
        if (Table_Options.size()>0){
-           result.put("Sync", Table_Options.get("Sync").toString());
-           result.put("Work", Table_Options.get("Work").toString());
-           result.put("Force", Table_Options.get("Force").toString());
-           result.put("SyncType", Table_Options.get("SyncType"));
+           // ДОБАВЛЕНО (22.12.2026): null-безопасность - отсутствующие/пустые
+           // значения (NULL-колонки читаются как "0") получают безопасные
+           // умолчания. Раньше .toString() на null падал NPE и обрывал
+           // проверку/синхронизацию таблицы целиком.
+           Object oSync=Table_Options.get("Sync");
+           result.put("Sync", oSync==null||oSync.toString().isEmpty()?"1":oSync.toString());
+           Object oWork=Table_Options.get("Work");
+           result.put("Work", oWork==null||oWork.toString().isEmpty()?"0":oWork.toString());
+           result.put("Force", "1".equals(Table_Options.get("Force"))?"1":"0");
+           Object syncType=Table_Options.get("SyncType");
+           // пустой/неизвестный тип -> FULL (полная синхронизация)
+           result.put("SyncType", syncType==null||syncType.toString().isEmpty()||syncType.toString().equals("0")?"FULL":syncType.toString());
            result.put("Server1_Sync_Time", Table_Options.get("Server1_Sync_Time"));
            result.put("Server2_Sync_Time", Table_Options.get("Server2_Sync_Time"));
            result.put("Server3_Sync_Time", Table_Options.get("Server3_Sync_Time"));
