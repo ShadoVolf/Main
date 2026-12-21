@@ -247,6 +247,11 @@ function syncInfo(i, nowMs) {
 // Карточка установки показывает последнее состояние каждой камеры:
 // «Работаем/Стоим», Set/Actual, тревогу OK/WARNING/ERROR и миниатюру
 // последнего скриншота экрана (клик — полноразмерный PNG w2200Shot.jsp).
+// Данные w2200Data.jsp (последний успешный опрос) или null. Объявление
+// обязательно: w2200CamMap/w2200LastScreen читают W2200 и ДО первого
+// ответа модуля — чтение необъявленной переменной даёт ReferenceError
+// «W2200 is not defined» и ломает отрисовку всех карточек дашборда.
+var W2200 = null;
 function w2200CamMap(instId){
   var m = {};
   if (!W2200 || !W2200.installations) return m;
@@ -298,9 +303,16 @@ function w2200Html(i){
   return h;
 }
 function loadW2200(){
+  // Текст парсим вручную: если w2200Data.jsp вернул HTML (ошибка JSP),
+  // модуль просто не показывается, а не роняет страницу
   fetch('w2200Data.jsp', { credentials: 'same-origin' })
-    .then(function(r){ return r.json(); })
-    .then(function(d){ W2200 = d; if (DATA) render(DATA); })
+    .then(function(r){ return r.text(); })
+    .then(function(t){
+      var d;
+      try { d = JSON.parse(t); } catch (e) { return; } // не JSON - модуль недоступен
+      if (d && d.installations) { W2200 = d; }
+      if (DATA) render(DATA);
+    })
     .catch(function(){ /* модуль недоступен - карточки просто без блока W2200 */ });
 }
 loadW2200();

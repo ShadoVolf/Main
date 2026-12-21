@@ -25,6 +25,7 @@
 <%@page import="servlets.service.W2200Status"%>
 <%@page import="java.util.HashMap"%>
 <%@page import="java.util.ArrayList"%>
+<%@page import="java.util.Vector"%>
 <%@page import="java.util.Date"%>
 <%@page import="java.text.SimpleDateFormat"%>
 <%!
@@ -93,7 +94,8 @@
     // statusMap: Program_ID -> (Camera -> последняя запись)
     HashMap statusMap = new HashMap();
     HashMap installNames = new HashMap();  // Program_ID -> ip
-    String dbError = "";
+    String dbError = "";   // ошибка чтения w2200_status
+    String scrError = "";  // ошибка чтения w2200_screens
     try {
         GetElementsArray ts = new GetElementsArray("mySql", W2200Status.TABLE_STATUS);
         Vector jfields = new java.util.Vector();
@@ -155,7 +157,16 @@
             screens.add(r);
         }
     } catch (Exception e) {
-        // таблиц может ещё не быть (до миграции) - просто пусто
+        scrError = (e.getMessage() == null ? e.toString() : e.getMessage());
+    }
+    // таблицы могут ещё не существовать (миграция не выполнена) - отдаём
+    // понятную причину вместо «пусто», страница покажет её в баннере
+    if (dbError.length() == 0 && scrError.length() > 0) {
+        dbError = scrError;
+    }
+    if (dbError.toLowerCase().indexOf("doesn't exist") >= 0) {
+        dbError += " — таблицы w2200_status/w2200_screens не созданы: "
+                + "выполните на сервере скрипт sql/2026-12-21_w2200_status_screens.sql";
     }
 
     // ===== Сборка JSON =====

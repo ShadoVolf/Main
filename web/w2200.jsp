@@ -264,9 +264,24 @@ function render(d){
 }
 
 function loadData(){
+  // Ответ читаем как текст и парсим вручную: если сервер вернул HTML
+  // (страницу ошибки Tomcat вместо JSON), объясняем это понятным языком,
+  // а не сырым «SyntaxError: Unexpected token '<'»
   fetch("w2200Data.jsp", {credentials: "same-origin"})
-    .then(function(r){ return r.json(); })
-    .then(function(d){
+    .then(function(r){ return r.text().then(function(t){ return {status: r.status, text: t}; }); })
+    .then(function(res){
+      var d;
+      try {
+        d = JSON.parse(res.text);
+      } catch(pe){
+        throw new Error("сервер вернул HTML вместо JSON (HTTP " + res.status
+            + ") — ошибка выполнения страницы данных на сервере, подробности в журнале Tomcat (catalina.out)");
+      }
+      if (res.status === 401){
+        el("banner").textContent = "Сессия истекла — обновите страницу (F5) и войдите заново.";
+        el("banner").style.display = "block";
+        return;
+      }
       if (d.error){
         el("banner").textContent = "Ошибка чтения БД: " + d.error;
         el("banner").style.display = "block";
