@@ -1009,3 +1009,67 @@ information_schema (table_constraints + KEY_COLUMN_USAGE). На занятом
 - `src/java/Admin/DB/BDService.java` - ключ с основного сервера, скрытие
   ошибок статуса, recreateTableFromMain, QUERY_TIMEOUT_SEC;
 - `docs/db_sync_changes.md` - этот раздел.
+
+## 30. Проверка статуса и синхронизация: ВСЕ таблицы структуры БД + реестр sql_db_tables (Name+BD); LotRK без автодобавления колонок (2026-12-21)
+
+### 30.1. Что требовалось
+
+1. При добавлении колонок в mySQL из MSSQL в таблицу LotRK колонки НЕ добавлять.
+2. При проверке статуса и синхронизации mySQL проверять не только таблицы
+   из реестра sql_db_tables, а ВСЕ таблицы из структуры БД. Отсутствующие в
+   реестре добавлять (по имени Name, с учетом имени базы данных - колонка BD)
+   и включать с полной синхронизацией FULL.
+3. В реестре sql_db_tables учесть имя базы данных - новая колонка BD
+   VARCHAR(30).
+
+### 30.2. Реализация
+
+- `SyncLots.checkAndAddMissingColumns` - таблица LotRK исключена: при
+  несовпадении числа полей структура LotRK больше НЕ изменяется
+  (ALTER TABLE ADD COLUMN не выполняется), в лог одна строка «добавление
+  колонок отключено (по требованию)». Отчет MSSQLStateCheck
+  (check_columns) для LotRK теперь честно пишет, что автодобавление
+  отключено.
+- `BDService.registerStructureTableInSqlDbTables(Table, MainServer)` -
+  новый метод: проверяет наличие таблицы в реестре sql_db_tables ПО ИМЕНИ
+  Name С УЧЕТОМ имени базы (BD); если нет - добавляет строку (структура
+  SHOW CREATE TABLE с ОСНОВНОГО сервера, BD = SELECT DATABASE()). Если
+  колонки BD в реестре еще нет - добавляет ALTER TABLE ... ADD COLUMN
+  BD VARCHAR(30) NULL (соответствует новой структуре реестра). Строки
+  со старым пустым BD заполняются именем базы при обнаружении.
+- `BDService.TestTable` (обе перегрузки) - перед проверкой таблицы
+  выполняется регистрация в sql_db_tables: работает и при проверке
+  статуса (syncData.jsp status_check, DB_Sync.getTablesData), и при
+  синхронизации (DB_SYNC_SERVER вызывает TestTable по каждой таблице).
+  Благодаря этому таблицу из структуры БД можно автоматически создать
+  на любом Slave (CreateTableIfNotExist), даже если ее не было в реестре.
+- `BDService.getTableSyncOptions` - новые таблицы (обнаруженные в
+  структуре, но отсутствующие в bd_sync_tables) теперь всегда получают
+  SyncType=FULL (раньше FULL <10000 строк / AddRows <50000 /
+  AddRowsIndex). Полный тип гарантирует полную копию новой таблицы на
+  Slave; тип можно изменить вручную в настройках.
+- `web/syncData.jsp` (mode=status_check) - список проверки теперь ВСЕ
+  таблицы структуры БД основного сервера (SHOW TABLES) + сохраненные в
+  bd_sync_tables. Новые таблицы структуры отображаются сразу и
+  регистрируются TestTable'ом с FULL. Сохраненные таблицы, которых нет
+  в структуре, показываются с пометкой «нет на основном сервере».
+  Заблокированные таблицы (sql_block_tables) в проверку не берутся.
+
+### 30.3. Проверка
+
+Компиляция ecj 3.33 всех 331 исходников - OK. Скриптлеты syncData.jsp
+проверены компиляцией извлеченного кода (scripts/jsp_check.py, ecj) - OK.
+Сценарий после деплоя: «Проверка статуса mySQL» - в списке появляются все
+таблицы структуры БД; новые - со статусом после первой проверки; в реестре
+sql_db_tables появляются строки с заполненной BD. Синхронизация LotRK при
+отличии колонок mySQL/MSSQL больше не меняет структуру LotRK.
+
+### 30.4. Измененные файлы (итерация 10)
+
+- `src/java/Admin/DB/Sync/MSSQL/SyncLots.java` - LotRK без ALTER ADD COLUMN;
+- `src/java/Admin/DB/Sync/MSSQL/MSSQLStateCheck.java` - честный отчет для LotRK;
+- `src/java/Admin/DB/BDService.java` - registerStructureTableInSqlDbTables,
+  регистрация в TestTable, FULL для новых таблиц;
+- `web/syncData.jsp` - список проверки из структуры БД + сохраненных,
+  пометка «нет на основном сервере»;
+- `docs/db_sync_changes.md` - этот раздел.

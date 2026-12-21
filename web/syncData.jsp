@@ -95,6 +95,7 @@
 <%@page import="Admin.DB.Sync.MSSQL.MSSQLStateCheck"%>
 <%@page import="Admin.DB.BDService"%>
 <%@page import="Admin.Servers.ServerDate"%>
+<%@page import="servlets.Options.NPK2ServerConstants"%>
 <%@page import="servlets.service.Loging"%>
 <%@page import="java.util.HashMap"%>
 <%@page import="java.util.ArrayList"%>
@@ -738,8 +739,25 @@
                   .append("\",\"port\":\"").append(jesc(nv(s.get("Port")))).append("\"}");
             }
             j.append("]");
-            /* список таблиц репликации из bd_sync_tables (Sync=1) в порядке ID */
+            /* ДОБАВЛЕНО (22.12.2026, по требованию): список таблиц для проверки -
+               НЕ ТОЛЬКО сохраненные в bd_sync_tables, а ВСЕ таблицы структуры БД
+               основного сервера. Таблицы из структуры, отсутствующие в
+               bd_sync_tables, регистрируются TestTable (с ПОЛНОЙ синхронизацией
+               FULL) и отображаются в общем списке. Сохраненные таблицы, которых
+               нет в структуре, тоже показываются - с пометкой «нет на основном
+               сервере». Раньше страница проверки видела только таблицы из
+               bd_sync_tables - новые таблицы структуры БД оставались
+               незамеченными и никогда не синхронизировались. */
             j.append(",\"tables\":[");
+            BDService db = new BDService("mySql");
+            ArrayList structTables = new ArrayList();
+            try {
+                structTables = db.getTablesNames(mainS);
+            } catch (Exception e) {
+                /* структура недоступна - проверяем хотя бы сохраненный список */
+                SyncProgress.error(SyncLogHub.MYSQL, "проверка статуса",
+                        "чтение структуры БД основного сервера: " + e.toString());
+            }
             ArrayList tableRows = new ArrayList();
             try {
                 GetElementsArray t = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
@@ -751,12 +769,56 @@
                    раньше окно проверки просто показывало ошибку без следов в панели */
                 SyncProgress.error(SyncLogHub.MYSQL, "проверка статуса", e.toString());
                 j.append("{\"name\":\"Ошибка чтения bd_sync_tables: ").append(jesc(e.toString())).append("\"}");
-                j.append("],\"time\":\"").append(jesc(ServerDate.getDB_STR())).append("\"}");
+                j.append("]},\"time\":\"").append(jesc(ServerDate.getDB_STR())).append("\"}");
                 out.print(j.toString());
                 return;
             }
+            /* карта сохраненных таблиц по имени (без учета регистра) */
+            HashMap savedByName = new HashMap();
+            for (int i = 0; i < tableRows.size(); i++) {
+                HashMap r0 = (HashMap) tableRows.get(i);
+                String nm0 = nv(r0.get("Table_Name")).toLowerCase();
+                if (nm0.length() > 0) savedByName.put(nm0, r0);
+            }
+            /* итоговый список: ВСЕ таблицы структуры БД (в порядке SHOW TABLES),
+               затем сохраненные таблицы, которых нет в структуре */
+            ArrayList checkRows = new ArrayList();
+            for (int i = 0; i < structTables.size(); i++) {
+                String nm = (String) structTables.get(i);
+                /* заблокированные таблицы (sql_block_tables) не проверяем -
+                   TestTable их все равно пропускает */
+                boolean blocked = false;
+                for (Object bl : NPK2ServerConstants.getBlokTables()) {
+                    if (bl != null && nm.indexOf(bl.toString()) >= 0) { blocked = true; break; }
+                }
+                if (blocked) continue;
+                HashMap r = (HashMap) savedByName.get(nm.toLowerCase());
+                if (r == null) {
+                    /* новая таблица из структуры: строки еще нет в bd_sync_tables -
+                       TestTable зарегистрирует ее с SyncType=FULL */
+                    r = new HashMap();
+                    r.put("Table_Name", nm);
+                    r.put("Sync", "1");
+                    r.put("SyncType", "FULL");
+                }
+                checkRows.add(r);
+            }
+            for (int i = 0; i < tableRows.size(); i++) {
+                HashMap r = (HashMap) tableRows.get(i);
+                String nm = nv(r.get("Table_Name"));
+                if (nm.length() == 0) continue;
+                boolean inStruct = false;
+                for (int k2 = 0; k2 < structTables.size(); k2++) {
+                    if (nm.equalsIgnoreCase((String) structTables.get(k2))) { inStruct = true; break; }
+                }
+                if (!inStruct) {
+                    /* сохранена, но в структуре основного сервера отсутствует */
+                    r.put("__absent", "1");
+                    checkRows.add(r);
+                }
+            }
+            tableRows = checkRows;
             int okTables = 0, partTables = 0, errTables = 0, skipTables = 0;
-            BDService db = new BDService("mySql");
             for (int i = 0; i < tableRows.size(); i++) {
                 HashMap r = (HashMap) tableRows.get(i);
                 String name = nv(r.get("Table_Name"));
@@ -771,6 +833,21 @@
                       .append("\",\"status\":\"выключена\",\"statusKind\":\"off\"");
                     for (int sN = 1; sN <= 3; sN++) {
                         j.append(",\"s").append(sN).append("\":\"")
+                          .append(jesc(serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status"))))).append("\"");
+                    }
+                    j.append("}");
+                    continue;
+                }
+                /* ДОБАВЛЕНО: сохраненная таблица отсутствует в структуре БД
+                   основного сервера - статус не пересчитываем (на основном ее
+                   нет - TestTable упал бы на подсчете строк), показываем пометку */
+                if ("1".equals(nv(r.get("__absent")))) {
+                    errTables++;
+                    j.append("{\"name\":\"").append(jesc(name))
+                      .append("\",\"sync\":\"1\",\"syncType\":\"").append(jesc(nv(r.get("SyncType"))))
+                      .append("\",\"status\":\"нет на основном сервере\",\"statusKind\":\"err\"");
+                    for (int sN = 1; sN <= 3; sN++) {
+                        j.append(",\"s\"").append(sN).append("\":\"\"")
                           .append(jesc(serverBrief(nv(r.get("Server" + sN + "_Name")), nv(r.get("Server" + sN + "_Sync_Status"))))).append("\"");
                     }
                     j.append("}");

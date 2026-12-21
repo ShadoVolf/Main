@@ -1083,6 +1083,14 @@ public class SyncLots {
      */
     public ArrayList checkAndAddMissingColumns(){
         ArrayList added= new ArrayList();
+        // ДОБАВЛЕНО (22.12.2026, по требованию): в таблицу LotRK колонки из
+        // MSSQL НЕ добавляем - структура LotRK фиксирована и управляется
+        // вручную. Раньше при несовпадении числа полей выполнялся
+        // ALTER TABLE ADD COLUMN и молча менял структуру LotRK.
+        if (TableSql!=null && TableSql.equalsIgnoreCase("LotRK")){
+            log_text("Добавление колонок из MSSQL в таблицу "+TableSql+" отключено (по требованию) - колонки не добавляем");
+            return added;
+        }
         try {
             String msTable=TableNames.get(TableSql).toString();
             GetElementsArray t = new GetElementsArray("MSSql",msTable);

@@ -248,9 +248,14 @@ public class MSSQLStateCheck {
                 results.add(makeResult("Колонки mySQL: " + TableSql, "OK",
                         "Все колонки MSSQL [" + msTable + "] есть в mySQL (" + myCols.size() + " колонок)"));
             } else {
+                // ДОБАВЛЕНО (22.12.2026): для LotRK автодобавление колонок
+                // отключено (по требованию) - раньше сообщение обещало
+                // автодобавление, которого для LotRK больше нет
+                String note = (TableSql != null && TableSql.equalsIgnoreCase("LotRK"))
+                        ? ". Автодобавление колонок в LotRK отключено (по требованию) - колонки не добавляются"
+                        : ". Добавляются автоматически при синхронизации (структура MSSQL не изменяется)";
                 results.add(makeResult("Колонки mySQL: " + TableSql, "WARN",
-                        "В mySQL отсутствуют " + missing.size() + " колонок MSSQL: " + joinList(missing)
-                        + ". Добавляются автоматически при синхронизации (структура MSSQL не изменяется)"));
+                        "В mySQL отсутствуют " + missing.size() + " колонок MSSQL: " + joinList(missing) + note));
             }
         } catch (Exception ex) {
             results.add(makeResult("Колонки mySQL: " + TableSql, err(ex.toString())));

@@ -1244,6 +1244,16 @@ public class BDService extends Connect{
        String Table=table;
        long t0=System.currentTimeMillis(); // ДОБАВЛЕНО: таймер этапов проверки (используется в логе завершения ниже)
        if (!testBlockTables(table)){
+       // ДОБАВЛЕНО (22.12.2026, по требованию): таблицу из структуры БД проверяем
+       // по реестру sql_db_tables (Name + имя базы BD): если ее там нет -
+       // регистрируем с структурой основного сервера, чтобы таблицу можно было
+       // автоматически создать на любом Slave. Работает и при проверке статуса,
+       // и при синхронизации (обе вызывают TestTable).
+       try {
+           registerStructureTableInSqlDbTables(table, MainServer);
+       } catch (Throwable exReg) {
+           setLog("ВНИМАНИЕ: таблица ["+table+"] не зарегистрирована в sql_db_tables: "+exReg.getClass().getSimpleName());
+       }
        //result.put("Table_Name", Table);
        GetElementsArray t = new GetElementsArray("mySql",Table,MainServer);
        // ДОБАВЛЕНО: лог этапов - раньше TestTable молчал полностью, и зависание
@@ -1335,6 +1345,16 @@ public class BDService extends Connect{
        String Table=table;
        long t0=System.currentTimeMillis(); // ДОБАВЛЕНО: таймер этапов проверки (используется в логе завершения ниже)
        if (!testBlockTables(table)){
+       // ДОБАВЛЕНО (22.12.2026, по требованию): таблицу из структуры БД проверяем
+       // по реестру sql_db_tables (Name + имя базы BD): если ее там нет -
+       // регистрируем с структурой основного сервера, чтобы таблицу можно было
+       // автоматически создать на любом Slave. Работает и при проверке статуса,
+       // и при синхронизации (обе вызывают TestTable).
+       try {
+           registerStructureTableInSqlDbTables(table, MainServer);
+       } catch (Throwable exReg) {
+           setLog("ВНИМАНИЕ: таблица ["+table+"] не зарегистрирована в sql_db_tables: "+exReg.getClass().getSimpleName());
+       }
        
        GetElementsArray t = new GetElementsArray("mySql",Table,MainServer);
        // ДОБАВЛЕНО: лог этапов - TestTable раньше молчал полностью, зависание
@@ -1493,6 +1513,94 @@ public class BDService extends Connect{
        }
    }
 
+  /**
+   * ДОБАВЛЕНО (22.12.2026, по требованию): проверяет наличие таблицы в реестре
+   * sql_db_tables ПО ИМЕНИ (Name) С УЧЕТОМ имени базы данных (колонка BD).
+   * Если таблицы в реестре нет - добавляет ее: структура (SHOW CREATE TABLE)
+   * берется с ОСНОВНОГО сервера, BD = имя базы данных. Благодаря этому любую
+   * таблицу из структуры БД можно автоматически создать на вторичном сервере
+   * (CreateTableIfNotExist), даже если ее раньше не было в реестре.
+   * Если колонки BD в sql_db_tables еще нет (старая структура реестра) -
+   * добавляет колонку ALTER TABLE ... ADD COLUMN BD VARCHAR(30) NULL.
+   * Строки реестра с пустым BD заполняются именем базы при обнаружении.
+   * Реестр читается на сервере по умолчанию (как в SaveIntoBase.CreateTable).
+   * @param Table - имя таблицы (как на основном сервере)
+   * @param MainServer - основной сервер (источник структуры)
+   * @return TRUE если таблица была добавлена в реестр
+   */
+   public boolean registerStructureTableInSqlDbTables(String Table, HashMap MainServer){
+       boolean added=false;
+       String CleanName=Table.replace("`", "").replace("'", "");
+       try {
+           try (Connection base = Connect.getConnection("mySql")) {
+               // имя базы данных - для колонки BD (по требованию: учитываем имя БД)
+               String DBName="";
+               try (Statement st = base.createStatement(); ResultSet rs = st.executeQuery("SELECT DATABASE()")) {
+                   if (rs.next()){
+                       DBName=rs.getString(1)==null?"":rs.getString(1);
+                   }
+               }
+               // 1. убеждаемся, что колонка BD существует в реестре
+               boolean bdColumn=false;
+               try (Statement st = base.createStatement(); ResultSet rs = st.executeQuery(
+                       "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sql_db_tables' AND COLUMN_NAME='BD'")) {
+                   rs.next();
+                   bdColumn = rs.getInt(1)>0;
+               }
+               if (!bdColumn){
+                   try (Statement st = base.createStatement()) {
+                       st.executeUpdate("ALTER TABLE `sql_db_tables` ADD COLUMN `BD` VARCHAR(30) NULL");
+                       setLog("Реестр sql_db_tables: добавлена колонка BD (имя базы данных)");
+                   }
+               }
+               // 2. наличие таблицы в реестре проверяем ПО ИМЕНИ с учетом имени базы BD
+               //    (строки старого реестра с BD IS NULL считаются этой же базой)
+               int present=0;
+               try (Statement st = base.createStatement(); ResultSet rs = st.executeQuery(
+                       "SELECT COUNT(*) FROM `sql_db_tables` WHERE `Name`='"+CleanName+"' AND (`BD`='"+DBName+"' OR `BD` IS NULL)")) {
+                   rs.next();
+                   present=rs.getInt(1);
+               }
+               if (present==0){
+                   // 3. таблицы в реестре нет - структура с ОСНОВНОГО сервера
+                   String createSql=null;
+                   try (Connection mbase = Connect.getConnection("mySql", MainServer); Statement mst = mbase.createStatement()) {
+                       mst.setQueryTimeout(QUERY_TIMEOUT_SEC);
+                       try (ResultSet rs = mst.executeQuery("SHOW CREATE TABLE `"+CleanName+"`")) {
+                           if (rs.next()){
+                               createSql=rs.getString(2);
+                           }
+                       }
+                   }
+                   if (createSql!=null && createSql.length()>0){
+                       HashMap row= new HashMap();
+                       row.put("Name", CleanName);
+                       row.put("Create", createSql);
+                       row.put("BD", DBName);
+                       SaveIntoBase st=new SaveIntoBase("mySql","sql_db_tables");
+                       st.insert(row);
+                       added=true;
+                       setLog("Таблица ["+CleanName+"] добавлена в реестр sql_db_tables (BD="+DBName+") - структура с основного сервера");
+                   }
+                   else {
+                       setLog("ВНИМАНИЕ: структура таблицы ["+CleanName+"] недоступна на основном сервере - в реестр sql_db_tables не добавлена");
+                   }
+               }
+               else {
+                   // строка уже есть: если BD не заполнен - заполняем именем базы
+                   try (Statement st = base.createStatement()) {
+                       st.executeUpdate("UPDATE `sql_db_tables` SET `BD`='"+DBName+"' WHERE `Name`='"+CleanName+"' AND `BD` IS NULL");
+                   } catch (SQLException exUpd) { /* заполнение BD не критично */ }
+               }
+           }
+       }
+       catch (Throwable ex) {
+           // ошибка регистрации не прерывает проверку/синхронизацию - одна строка в лог
+           setLog("ВНИМАНИЕ: ошибка регистрации таблицы ["+CleanName+"] в sql_db_tables: "+ex.getClass().getSimpleName());
+       }
+       return added;
+   }
+
    
    
   /**
@@ -1521,15 +1629,14 @@ public class BDService extends Connect{
        else {
          result.put("Sync", "1");
          result.put("Work", "0");
-            if (RowsCount<10000){
-              result.put("SyncType", "FULL");  
-            }
-            else if(RowsCount<50000){
-               result.put("SyncType", "AddRows");  
-            }
-            else {
-              result.put("SyncType", "AddRowsIndex");   
-            }
+            // ИЗМЕНЕНО (22.12.2026, по требованию): новые таблицы (обнаруженные
+            // в структуре БД, но отсутствующие в bd_sync_tables) добавляются
+            // с ПОЛНОЙ синхронизацией FULL - раньше тип выбирался по числу
+            // строк (FULL < 10000, AddRows < 50000, AddRowsIndex для больших),
+            // из-за чего новые большие таблицы могли никогда не получить
+            // полной копии на Slave. Тип всегда можно изменить вручную
+            // в настройках таблицы.
+              result.put("SyncType", "FULL");
           st.insert(result);
        }
        
