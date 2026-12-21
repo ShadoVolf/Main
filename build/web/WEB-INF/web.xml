@@ -329,10 +329,6 @@
         <servlet-class>servlets.Ugol.GetUgolDateServlet</servlet-class>
     </servlet>
     <servlet>
-        <servlet-name>GetUgolParamServlet</servlet-name>
-        <servlet-class>servlets.Ugol.GetUgolParamServlet</servlet-class>
-    </servlet>
-    <servlet>
         <servlet-name>GetAddressBook</servlet-name>
         <servlet-class>servlets.GetAddressBook</servlet-class>
     </servlet>
@@ -449,6 +445,10 @@
         <servlet-class>servlets.service.Servlet.Ajax.Log_Servlet</servlet-class>
     </servlet>
     <servlet>
+        <servlet-name>UploadScreenShot</servlet-name>
+        <servlet-class>servlets.service.Servlet.Ajax.UploadScreenShot</servlet-class>
+    </servlet>
+    <servlet>
         <servlet-name>LoadOptions</servlet-name>
         <servlet-class>servlets.programs.Servlet.Ajax.LoadOptions</servlet-class>
     </servlet>
@@ -531,22 +531,6 @@
     <servlet>
         <servlet-name>GetFiltrNomStatus</servlet-name>
         <servlet-class>servlets.marker.Servlet.Ajax.GetFiltrNomStatus</servlet-class>
-    </servlet>
-    <servlet>
-        <servlet-name>isPsiBarCode</servlet-name>
-        <servlet-class>servlets.marker.isPsiBarCode</servlet-class>
-    </servlet>
-    <servlet>
-        <servlet-name>LogSystemPrint</servlet-name>
-        <servlet-class>servlets.service.Servlet.Ajax.LogSystemPrint</servlet-class>
-    </servlet>
-    <servlet>
-        <servlet-name>Get_Psi_Numbers</servlet-name>
-        <servlet-class>servlets.marker.Get_Psi_Numbers</servlet-class>
-    </servlet>
-    <servlet>
-        <servlet-name>GetMskByID</servlet-name>
-        <servlet-class>servlets.measure.GetMskByID</servlet-class>
     </servlet>
     <servlet>
         <servlet-name>getOptions</servlet-name>
@@ -751,6 +735,10 @@
     <servlet>
         <servlet-name>Sync1CZakaz</servlet-name>
         <servlet-class>servlets.service.DB.Servlet.Sync1CZakaz</servlet-class>
+    </servlet>
+    <servlet>
+        <servlet-name>WebAuthCheck</servlet-name>
+        <servlet-class>servlets.WebAuth.Servlets.WebAuthCheck</servlet-class>
     </servlet>
     <servlet-mapping>
         <servlet-name>Dispatcher</servlet-name>
@@ -1080,11 +1068,8 @@
         <servlet-name>GetUgolDateServlet</servlet-name>
         <url-pattern>/GetUgolDateServlet</url-pattern>
     </servlet-mapping>
-    <servlet-mapping>
-        <servlet-name>GetUgolParamServlet</servlet-name>
-        <url-pattern>/GetUgolParamServlet</url-pattern>
-    </servlet-mapping>
     <welcome-file-list>
+        <welcome-file>index.jsp</welcome-file>
         <welcome-file>login.jsp</welcome-file>
     </welcome-file-list>
     <servlet-mapping>
@@ -1188,6 +1173,10 @@
         <url-pattern>/ErrorLog_Servlet</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
+        <servlet-name>UploadScreenShot</servlet-name>
+        <url-pattern>/UploadScreenShot</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
         <servlet-name>getProgramID</servlet-name>
         <url-pattern>/getProgramID</url-pattern>
     </servlet-mapping>
@@ -1286,22 +1275,6 @@
     <servlet-mapping>
         <servlet-name>GetFiltrNomStatus</servlet-name>
         <url-pattern>/GetFiltrNomStatus</url-pattern>
-    </servlet-mapping>
-    <servlet-mapping>
-        <servlet-name>isPsiBarCode</servlet-name>
-        <url-pattern>/isPsiBarCode</url-pattern>
-    </servlet-mapping>
-    <servlet-mapping>
-        <servlet-name>LogSystemPrint</servlet-name>
-        <url-pattern>/LogSystemPrint</url-pattern>
-    </servlet-mapping>
-    <servlet-mapping>
-        <servlet-name>Get_Psi_Numbers</servlet-name>
-        <url-pattern>/Get_Psi_Numbers</url-pattern>
-    </servlet-mapping>
-    <servlet-mapping>
-        <servlet-name>GetMskByID</servlet-name>
-        <url-pattern>/GetMskByID</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
         <servlet-name>getOptions</servlet-name>
@@ -1506,6 +1479,10 @@
     <servlet-mapping>
         <servlet-name>Sync1CZakaz</servlet-name>
         <url-pattern>/Sync1CZakaz</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>WebAuthCheck</servlet-name>
+        <url-pattern>/WebAuthCheck</url-pattern>
     </servlet-mapping>
     <session-config>
         <session-timeout>
