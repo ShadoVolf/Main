@@ -11,7 +11,7 @@
         <meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
     </head>
     <body>
-         <h2>  <a href="admin.jsp">Назад</a> </h2> 
+         <h2>  <a href="index.jsp">Назад</a> </h2> 
          
         <div align="center">
         <applet code="javaspecification.SpcMainForm" archive="JavaSpecification.jar" width=800 height=600/>

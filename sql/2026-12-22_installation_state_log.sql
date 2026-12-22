@@ -6,6 +6,22 @@
 -- Таблица создаётся АВТОМАТИЧЕСКИ при первом событии (InstallationStateLog.
 -- ensureTable); этот скрипт - для ручного создания/проверки на существующих БД.
 --
+-- ДУБЛИРОВАНИЕ событий ПСИ в Rocket.Chat (Main, ветка db-sync-admin-remove-lotrk-fixes):
+-- каждое событие Start/Stop ДОПОЛНИТЕЛЬНО отправляется на alert-сервер RoketBot
+-- (HTTP POST /psi) и попадает в ОТДЕЛЬНЫЙ канал ПСИ (PSI_CHANNEL бота).
+-- Настройки alert-сервера - строка в ServerList Type='Alert', Active='1', Online='1':
+--   IP   - машина RoketBot (alert-сервер);
+--   Port - ALERT_HTTP_PORT (по умолчанию 8085);
+--   Login - X-Alert-Token (латиница/цифры; пусто = без токена).
+-- Пока строки Type='Alert' нет, дублирование отключено (события пишутся только
+-- в installation_state_log). Пример строки (IP/Port/Login подставьте под свою
+-- сеть, вставлять один раз):
+--
+-- INSERT INTO `ServerList`
+--   (`Type`,`Name`,`IP`,`Port`,`Online`,`Active`,`Login`,`Password`,`Role`,`ServerN`)
+-- VALUES
+--   ('Alert','RoketBot alert','172.16.20.30','8085','1','1','','','Alert','1');
+--
 -- Выполнять в БД coordinator (MySQL), кодировка cp1251 — как у соседних таблиц.
 -- Идемпотентно: при наличии таблицы ничего не делает.
 -- ============================================================================

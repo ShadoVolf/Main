@@ -22,10 +22,26 @@ import servlets.service.Loging;
  * @author dima
  */
 public class DB_SYNC_SERVER_Timer {
-   
-    
+
+    /** Реестр активных планировщиков репликации: IP slave -> пул. */
+    private static final HashMap<String, ScheduledExecutorService> ACTIVE = new HashMap<String, ScheduledExecutorService>();
+    private static final Object LOCK = new Object();
+
     public void RunTimer(HashMap MainServer, HashMap ControlServer, HashMap SlaveServer, ArrayList TableData, HashMap ServerData) throws ParseException, InterruptedException{
-        ScheduledExecutorService ses = Executors.newScheduledThreadPool(1); 
+        String ip = SlaveServer.get("IP").toString();
+        //ИЗМЕНЕНО (утечка потоков/CPU): повторный запуск таймера того же
+        //slave-сервера отклоняется - раньше каждый вызов создавал НОВЫЙ пул
+        synchronized (LOCK) {
+            ScheduledExecutorService existing = ACTIVE.get(ip);
+            if (existing != null && !existing.isShutdown()) {
+                System.out.println("Повторный запуск таймера сервера IP "+ip+" отклонён: таймер уже работает");
+                SyncLogHub.logWarn(SyncLogHub.MYSQL,
+                        "Повторный запуск таймера сервера IP "+ip+" отклонён: репликация уже выполняется");
+                return;
+            }
+            ACTIVE.remove(ip);
+        }
+        ScheduledExecutorService ses = Executors.newScheduledThreadPool(1);
         ScheduledFuture<?> scheduledFuture = null;
         DB_SYNC_SERVER server= new DB_SYNC_SERVER(MainServer, ControlServer, SlaveServer, TableData,ses);
         if (server.getStatus().equals("Stop")){
@@ -46,9 +62,16 @@ public class DB_SYNC_SERVER_Timer {
                  log.add("Время старта "+StartTime);
                  log.add("Периодичность "+Sync_Timer+" ч.");
                  Loging.DB_LOG(MainServer, ControlServer,"Запуск таймера синхронизации сервера IP "+SlaveServer.get("IP").toString(), SplitString.ArrayToString(log, "\n"));
-        
+                 synchronized (LOCK) {
+                     ACTIVE.put(ip, ses);
+                 }
+
         }
         else {
+            //ИЗМЕНЕНО: пул создаётся ДО проверки статуса - при отказе запуска
+            //он должен выключаться, иначе поток планировщика оставался жить
+            //без единой задачи (утечка на каждый сбойный запуск)
+            ses.shutdown();
             System.out.println("Сбой запуска синхронизации IP "+SlaveServer.get("IP").toString());
             Loging.DB_LOG(MainServer, ControlServer,"Сбой запуска синхронизации IP "+SlaveServer.get("IP").toString(), "Сервер уже запущен...");
         }
@@ -69,6 +92,29 @@ public class DB_SYNC_SERVER_Timer {
         
         
     }
-            
-    
+
+    /** Число активных таймеров репликации - для диагностики/тестов. */
+    public static int activeTimers() {
+        synchronized (LOCK) {
+            int n = 0;
+            for (ScheduledExecutorService s : ACTIVE.values()) {
+                if (s != null && !s.isShutdown()) {
+                    n++;
+                }
+            }
+            return n;
+        }
+    }
+
+    /** Остановить все таймеры репликации mySQL (кнопка «Остановка mySQL»). */
+    public static void shutdownAll() {
+        synchronized (LOCK) {
+            for (ScheduledExecutorService s : ACTIVE.values()) {
+                if (s != null && !s.isShutdown()) {
+                    try { s.shutdown(); } catch (Throwable ignore) {}
+                }
+            }
+            ACTIVE.clear();
+        }
+    }
 }

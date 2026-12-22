@@ -10,7 +10,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang.StringUtils;
@@ -57,11 +56,13 @@ public class SyncLotsRun implements Runnable {
         }
       }
       else {
+          // ИСПРАВЛЕНО (утечка потоков/CPU): как в LotsRKSyncRun - раньше
+          // awaitTermination(30 c) выполнялся потоком самого планировщика
+          // и не завершал его после «остановки».
           try {
                 Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Остановка синхронизации "+Table, StringUtils.join(log, "\n"));
-                Sheduler.awaitTermination(30, TimeUnit.SECONDS);
                 Sheduler.shutdown();
-            } catch (InterruptedException ex) {
+            } catch (Throwable ex) {
                 Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
             }
       }

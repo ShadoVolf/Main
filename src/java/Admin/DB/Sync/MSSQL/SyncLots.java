@@ -193,7 +193,42 @@ public class SyncLots {
            myRow.put("Numbers", rqNumbers);
            changed=true;
        }
+       //---- счётчик (Количество -> Count): значение MSSQL НЕ-integer (мусор/
+       // пустое/дробное/текстовое) записывается в mySQL как 0; целое
+       // переносится как есть ----
+       String rqCount = normalizeCount(rqRow.get("Количество"));
+       String myCount = normalizeCount(myRow.get("Count"));
+       if (!rqCount.equals(myCount)){
+           myRow.put("Count", rqCount);
+           changed=true;
+       }
        return changed;
+   }
+
+   /**
+    * Нормализация значения счётчика для колонки Count таблицы LotRK
+    * (mySQL): целое число (в т.ч. с пробелами и знаком) возвращается как
+    * строка целого; всё остальное (null, пустое, дробное, текстовый мусор)
+    * -> "0". Требование постановки: при синхронизации LotRK, если значение
+    * счётчика в MSSQL имеет тип НЕ integer, оно заменяется на 0 (count
+    * в mysql). Метод чистый - покрыт юнит-тестами SyncLotsMergeTest.
+    * @param raw значение счётчика (Количество из MSSQL / Count из mySQL)
+    * @return строка целого числа ("0" - если значение не integer)
+    */
+   static String normalizeCount(Object raw){
+       if (raw == null){
+           return "0";
+       }
+       String s = raw.toString().trim();
+       if (s.length() == 0){
+           return "0";
+       }
+       try {
+           long v = Long.parseLong(s);
+           return String.valueOf(v);
+       } catch (NumberFormatException ex) {
+           return "0";
+       }
    }
 
    /** Нормализованное извещение mySQL для записи в MSSQL: пустое/"0" -> "0" ("0" = извещения нет). */
@@ -724,7 +759,9 @@ public class SyncLots {
                      temp2.put("Код", temp.get("ID").toString());
                      temp2.put("КодПартииЗаказаRQ",lotCode);
                      temp2.put("НомераИзделий", temp.get("Numbers")==null?"":temp.get("Numbers").toString());
-                     temp2.put("Количество", temp.get("Count")==null?"0":temp.get("Count").toString());
+                     // ИЗМЕНЕНО (нормализация счётчика): значение Count mySQL,
+                     // не являющееся integer, в MSSQL записывается как 0
+                     temp2.put("Количество", normalizeCount(temp.get("Count")));
                      // ИЗМЕНЕНО: новая строка копируется в MSSQL ЦЕЛИКОМ - включая
                      // извещение (Извещение -> КодПартииИзвещенияRQ, пустое/"0" -> "0")
                      // и флаг включения (Use -> Включить, null -> "0"). Раньше эти
@@ -800,12 +837,9 @@ public class SyncLots {
                     else {
                         ex_rq_new = false;
                     }
-                    if (tempRQ.get("Количество")!=null){
-                        temp2.put("Count",tempRQ.get("Количество").toString());
-                    }
-                    else {
-                       temp2.put("Count","0"); 
-                    }
+                    // ИЗМЕНЕНО (нормализация счётчика): значение Количество
+                    // из MSSQL, не являющееся integer, в mySQL пишется как 0
+                    temp2.put("Count", normalizeCount(tempRQ.get("Количество")));
                   GetElementsArray t = new GetElementsArray("mySql","Извещение");
                   HashMap usl = new HashMap();
               if (ex_rq_new ) {   
@@ -930,11 +964,26 @@ public class SyncLots {
         int result=0;
         try {
             Vector data= t.GetElementsHashMapDesc(usl, null, 0, 0);
-            HashMap datat= (HashMap)data.get(0);
-            result=Integer.parseInt(datat.get("Timer").toString());
-            
+            // ДОБАВЛЕНО: пустая выборка/кривое значение раньше давали неявное
+            // исключение (data.get(0)) и результат 0 - синхронизация тикала
+            // каждую минуту. Теперь минимум 60 минут и запись в лог.
+            if (data!=null && !data.isEmpty()){
+                HashMap datat= (HashMap)data.get(0);
+                Object timer=datat.get("Timer");
+                if (timer!=null){
+                    result=Integer.parseInt(timer.toString().trim());
+                }
+            }
+            if (result<=0){
+                log_warn("ВНИМАНИЕ таймер таблицы "+TableSql+" не задан (synctablesrq) - используется 60 мин");
+                result=60;
+            }
         } catch (SQLException ex) {
             sqlError("чтения таймера из synctablesrq", ex);
+            result=60;
+        } catch (NumberFormatException ex) {
+            log_warn("ВНИМАНИЕ неверное значение таймера таблицы "+TableSql+" - используется 60 мин");
+            result=60;
         }
         return result;
     }

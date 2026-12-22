@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang.StringUtils;
@@ -383,12 +382,14 @@ tl.print();
        }
     }
     else {
+        // ИСПРАВЛЕНО (утечка потоков/CPU): awaitTermination(30 c) внутри потока
+        // самого планировщика не завершал его после «остановки» - поток жил и
+        // продолжал тикать. Теперь просто shutdown(): новых запусков нет.
         try {
                 Loging.MS_DB_LOG(MainServer, ControlServer, "Остановка синхронизации Сервер IP "+SlaveServer.get("IP").toString() , StringUtils.join(getLog(), "\n"));
-                Sheduler.awaitTermination(30, TimeUnit.SECONDS);
                 Sheduler.shutdown();
-            } catch (InterruptedException ex) {
-                Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
+            } catch (Throwable ex) {
+                Logger.getLogger(DB_SYNC_SERVER.class.getName()).log(Level.SEVERE, null, ex);
             }
     }
     }

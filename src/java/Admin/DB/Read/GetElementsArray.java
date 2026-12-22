@@ -980,11 +980,13 @@ if (Limit>0){
       return Fields;  
     }
     public Vector GetElementsHashMap(String ID, String IDName ,Vector Fields, String Sort) throws SQLException{
-        Vector data;
+        // ИСПРАВЛЕНО (утечка соединений): close в finally - см. GetElementsHashMapDesc
         Connection base=Connect.getConnection(DBType, Server);
-        data=GetElementsHashMap(ID,IDName,Fields,Sort,base);
-        base.close();
-        return data;
+        try {
+            return GetElementsHashMap(ID,IDName,Fields,Sort,base);
+        } finally {
+            try { base.close(); } catch (SQLException ignore) {}
+        }
     }
     public Vector GetElementsHashMap(String ID, String IDName ,Vector Fields, String Sort,Connection base,String SortWay) throws SQLException{
     
@@ -1003,40 +1005,46 @@ public Vector GetElementsHashMap(String ID, String IDName ,Vector Fields, String
     } 
 
 public Vector GetElementsHashMapDesc(String ID, String IDName ,Vector Fields, String Sort) throws SQLException{
-    Connection base=getConnection(DBType, Server); 
-    Vector result=GetElementsHashMap(ID,IDName,Fields,Sort,base,"DESC"); 
-    if (!base.isClosed()){
-        base.close();
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
+    Connection base=getConnection(DBType, Server);
+    try {
+        return GetElementsHashMap(ID,IDName,Fields,Sort,base,"DESC");
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
     }
-    return result;
-    } 
+}
 public Vector GetElementsHashMapAsc(String ID, String IDName ,Vector Fields, String Sort) throws SQLException{
-    Connection base=getConnection(DBType, Server);   
-    Vector result= GetElementsHashMap(ID,IDName,Fields,Sort,base,"Asc"); 
-    if (!base.isClosed()){
-        base.close();
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
+    Connection base=getConnection(DBType, Server);
+    try {
+        return GetElementsHashMap(ID,IDName,Fields,Sort,base,"Asc");
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
     }
-    return result;
-    } 
+}
 public Vector GetElementsHashMap(HashMap usl ,Vector Fields, Integer Begin,Integer Limit, Connection base) throws SQLException{
     return  GetElementsHashMap(usl,Fields,Begin,Limit,base,"ASC");  
     } 
 public Vector GetElementsHashMap(HashMap usl ,Vector Fields, Integer Begin,Integer Limit) throws SQLException{
-    
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
     Connection base=getConnection(DBType, Server);
-    Vector result=GetElementsHashMap(usl,Fields,Begin,Limit,base);
-    if (!base.isClosed()){
-        base.close();
+    try {
+        return GetElementsHashMap(usl,Fields,Begin,Limit,base);
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
     }
-    return result;
 }
 public Vector GetElementsHashMapDesc(HashMap usl ,Vector Fields, Integer Begin,Integer Limit) throws SQLException{
-    
+    // ИСПРАВЛЕНО (утечка соединений): раньше base.close() выполнялся только
+    // после успешного выполнения GetElementsHashMap - при SQLException
+    // соединение оставалось открытым (при долгой работе синхронизации и
+    // повторяющихся сбоях это накапливало открытые соединения и память).
     Connection base=getConnection(DBType, Server);
-    
-    Vector result=GetElementsHashMap(usl,Fields,Begin,Limit,base,"DESC"); 
-    base.close();
-    return result;
+    try {
+        return GetElementsHashMap(usl,Fields,Begin,Limit,base,"DESC");
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
+    }
 }
 
   /**

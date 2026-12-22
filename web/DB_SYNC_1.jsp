@@ -254,7 +254,7 @@ td {
 <tr>
 <td width="100%" valign="top" class="center_left">
 <ul class="menu">
-<li><a href="admin.jsp" title="Main">Главная</a></li>
+<li><a href="index.jsp" title="Main">Главная</a></li>
 <li><a href="Get_DB_Tables_Sync_Status" title="mySQL_Status">Статус синхронизации mySQL</a></li>
 <li><a href="DB_Sync_Start" title="DB_Start">Запуск синхронизации mySQL</a></li>
 <li><a href="DB_mySQL_SYNC_STOP" title="DB_Stop">Остановка синхронизации mySQL</a></li>

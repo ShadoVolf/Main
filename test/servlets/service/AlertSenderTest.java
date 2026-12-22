@@ -1,0 +1,65 @@
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package servlets.service;
+
+import java.util.HashMap;
+import org.junit.After;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/**
+ * Тесты AlertSender (дублирование событий ПСИ в Rocket.Chat через
+ * alert-сервер RoketBot) - БЕЗ сети и БД:
+ *  - testMode подменяет отправку и фиксирует событие;
+ *  - события Start/Stop формируются корректно;
+ *  - отключённый сервис (нет настроек) не бросает исключений.
+ *
+ * @author dima
+ */
+public class AlertSenderTest {
+
+    @After
+    public void tearDown() {
+        AlertSender.testMode = false;
+        AlertSender.reload();
+    }
+
+    @Test
+    public void testPsiEventInTestMode() {
+        AlertSender.testMode = true;
+        AlertSender.sendPsiEvent("Start", "ПСИ 1234", "Запуск программы");
+        assertEquals("Start|ПСИ 1234|Запуск программы", AlertSender.lastTestRequest);
+        AlertSender.sendPsiEvent("Stop", "ПСИ 1234", "Остановка");
+        assertEquals("Stop|ПСИ 1234|Остановка", AlertSender.lastTestRequest);
+    }
+
+    @Test
+    public void testDisabledSenderIsSilent() {
+        // без настроек (БД недоступна, config-файла нет) отправка тихо отключена
+        AlertSender.testMode = false;
+        try {
+            AlertSender.sendPsiEvent("Start", "ПСИ 1234", "Сообщение");
+            // не упало и не повесило поток: без настроек возврат до создания потока
+        } catch (Throwable t) {
+            fail("отключённый AlertSender не должен бросать исключение: " + t);
+        }
+        HashMap<String, String> s = AlertSender.settings();
+        assertEquals("", s.get(AlertSender.KEY_IP));
+        assertEquals("false", s.get("enabled"));
+    }
+
+    @Test
+    public void testJsonEscaping() throws Exception {
+        // jsonEsc - пакетный доступ через рефлексию (метод приватный)
+        java.lang.reflect.Method m = AlertSender.class.getDeclaredMethod("jsonEsc", String.class);
+        m.setAccessible(true);
+        assertEquals("без экранирования", "plain", m.invoke(null, "plain").toString());
+        assertEquals("кавычка", "a\\\"b", m.invoke(null, "a\"b").toString());
+        assertEquals("обратный слэш", "a\\\\b", m.invoke(null, "a\\b").toString());
+        assertEquals("перевод строки", "a\\nb", m.invoke(null, "a\nb").toString());
+        assertEquals("null -> пусто", "", m.invoke(null, (Object) null).toString());
+    }
+}

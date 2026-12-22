@@ -54,6 +54,12 @@ public class DB_MSSQL_SYNC_STOP extends HttpServlet {
             Data.put("Status", "Stop");
             Data.put("Work", "false");
             st.UpdatePR(null, Data,"control");
+            // ДОБАВЛЕНО (утечка потоков/CPU): остановка штатно гасит ВСЕ таймеры
+            // таблиц MSSQL (реестр SyncLotTimer). Раньше Status=Stop лишь
+            // запрещал очередной запуск задачи, но сами планировщики
+            // продолжали жить и тикать - при долгой работе после «остановки»
+            // оставались фоновые потоки и потребление CPU/памяти.
+            Admin.DB.Sync.MSSQL.SyncLotTimer.shutdownAll();
             out.println("<h1>Остановка синхронизации Выполнена</h1>");
             
             out.println("</body>");

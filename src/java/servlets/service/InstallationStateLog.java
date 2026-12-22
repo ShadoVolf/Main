@@ -126,6 +126,16 @@ public class InstallationStateLog {
                 if (st != null) { try { st.close(); } catch (SQLException ignore) {} }
                 if (base != null) { try { base.close(); } catch (SQLException ignore) {} }
             }
+            // ДУБЛИРОВАНИЕ события ПСИ в Rocket.Chat через alert-сервер RoketBot
+            // (HTTP POST /psi -> отдельный канал PSI_CHANNEL): асинхронно, сбой
+            // доставки не влияет на запись журнала. Настройки - ServerList
+            // Type='Alert' (AlertSender); при отсутствии строки дублирование
+            // тихо отключено.
+            String psiSource = "ПСИ " + nv(data.get("Serial"));
+            String psiText = "Программа " + nv(data.get("Program_ID"))
+                    + " (" + nv(data.get("IP")) + ")"
+                    + (message.length() > 0 ? ": " + message : "");
+            AlertSender.sendPsiEvent(row.get("Event").toString(), psiSource, psiText);
             out.put("Status", "True");
             out.put("Message", "State event stored: " + row.get("Event"));
         } catch (Throwable t) {

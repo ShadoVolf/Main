@@ -13,7 +13,6 @@ import java.util.Vector;
 import Admin.Servers.ServerDate;
 import java.sql.SQLException;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang.StringUtils;
@@ -105,11 +104,16 @@ public class LotsRKSyncRun implements Runnable {
         }
     }
         else {
+            // ИСПРАВЛЕНО (утечка потоков/CPU): раньше при Status=Stop задача
+            // вызывала awaitTermination(30 c) ВНУТРИ потока самого планировщика -
+            // планировщик 30 секунд ждал завершения СЕБЯ ЖЕ на каждом тике
+            // таймера, поток жил и после «остановки». Теперь задача просто
+            // выключает планировщик: scheduleWithFixedDelay после shutdown()
+            // новых запусков не выполняет.
             try {
                 Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Остановка синхронизации "+Table, StringUtils.join(log, "\n"));
-                Sheduler.awaitTermination(30, TimeUnit.SECONDS);
                 Sheduler.shutdown();
-            } catch (InterruptedException ex) {
+            } catch (Throwable ex) {
                 Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
             }
 

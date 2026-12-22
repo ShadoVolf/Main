@@ -101,17 +101,24 @@ public class SaveIntoBase extends Connect{
      return result;
  }
  public boolean insertMSSQL(HashMap Data) throws SQLException{
-   boolean s=false;  
+   // ИСПРАВЛЕНО (утечка соединений): close в finally - при SQLException
+   // соединение MSSQL оставалось открытым (накопление при повторных сбоях)
+   boolean s=false;
     Connection base=Connect.getConnection("MSSql",Server);
-        Statement st = base.createStatement();   
-        int k;
-        k=st.executeUpdate(getInsertString(Data,"MSSql"));
-        if (k>0){
-            s=true;
+    try {
+        Statement st = base.createStatement();
+        try {
+            int k=st.executeUpdate(getInsertString(Data,"MSSql"));
+            if (k>0){
+                s=true;
+            }
+        } finally {
+            try { st.close(); } catch (SQLException ignore) {}
         }
-        st.close();
-        base.close();  
-   return s;   
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
+    }
+   return s;
  }
   public boolean insert(Vector DataV) throws SQLException{
         boolean s=false;
@@ -552,73 +559,92 @@ public class SaveIntoBase extends Connect{
      * @throws SQLException 
      */
    public void insert(Vector source_Fields, Vector out_Fields,String source,String out,HashMap usl) throws SQLException{
-
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
        Connection base=Connect.getConnection("mySql", Server);
-       Statement st = base.createStatement();
-       StringBuilder builder = new StringBuilder();
-       builder.append("Insert into `").append(out).append("`(`");
-        for (Iterator it = out_Fields.iterator(); it.hasNext();) {
-            String out_Field = (String)it.next();
-            builder.append(out_Field).append("`,`");
-        }
-        builder.delete(builder.length()-2, builder.length());
-        builder.append(") ").append("Select `");
-         for (Iterator it = source_Fields.iterator(); it.hasNext();) {
-            String source_Field = (String)it.next();
-            builder.append(source_Field).append("`,`");
-        }      
-       builder.delete(builder.length()-2, builder.length());
-       builder.append(" ").append("from `").append(source).append("` where `");
-       Set gg=usl.keySet();
-        Object[] te=gg.toArray();
-        for (int i=0;i<usl.size();i++){
-            builder.append(te[i].toString()).append("`='").append(usl.get(te[i].toString())).append("' and `");
-        }
-        builder.delete(builder.length()-6, builder.length());
-        String sql=builder.toString();
-        
-        st.executeUpdate(sql);
-        st.close();
-        base.close();
+       try {
+           Statement st = base.createStatement();
+           try {
+               StringBuilder builder = new StringBuilder();
+               builder.append("Insert into `").append(out).append("`(`");
+               for (Iterator it = out_Fields.iterator(); it.hasNext();) {
+                   String out_Field = (String)it.next();
+                   builder.append(out_Field).append("`,`");
+               }
+               builder.delete(builder.length()-2, builder.length());
+               builder.append(") ").append("Select `");
+               for (Iterator it = source_Fields.iterator(); it.hasNext();) {
+                   String source_Field = (String)it.next();
+                   builder.append(source_Field).append("`,`");
+               }
+               builder.delete(builder.length()-2, builder.length());
+               builder.append(" ").append("from `").append(source).append("` where `");
+               Set gg=usl.keySet();
+               Object[] te=gg.toArray();
+               for (int i=0;i<usl.size();i++){
+                   builder.append(te[i].toString()).append("`='").append(usl.get(te[i].toString())).append("' and `");
+               }
+               builder.delete(builder.length()-6, builder.length());
+               String sql=builder.toString();
 
-   } 
+               st.executeUpdate(sql);
+           } finally {
+               try { st.close(); } catch (SQLException ignore) {}
+           }
+       } finally {
+           try { base.close(); } catch (SQLException ignore) {}
+       }
+
+   }
   public  void update(HashMap Fields,String source,String out,HashMap usl) throws SQLException{
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
      Connection base=Connect.getConnection("mySql", Server);
-       Statement st = base.createStatement(); 
-        StringBuilder builder = new StringBuilder();
-        String s="`"+source+"`";
-        String ou="`"+out+"`";
-       builder.append("Update `").append(source).append("`,`").append(out).append("` set ");
-       Set fields_keyset=Fields.keySet();
-        Object[] te=fields_keyset.toArray();
-        for (int i=0;i<Fields.size();i++){
-         builder.append(ou).append(".`").append(te[i].toString()).append("`=").append(s).append(".`").append(Fields.get(te[i].toString())).append("`,");
-        }
-        builder.delete(builder.length()-1, builder.length());
-        builder.append("where ");
-        Set gg=usl.keySet();
-        Object[] te1=gg.toArray();
-        for (int i=0;i<usl.size();i++){
-           builder.append(te1[i].toString()).append("='").append(usl.get(te1[i].toString())).append("' and ");  
-        }
-       builder.delete(builder.length()-5, builder.length());
-        String sql=builder.toString();
-        st.executeUpdate(sql); 
-        st.close();
-        base.close();
-  }  
+     try {
+         Statement st = base.createStatement();
+         try {
+             StringBuilder builder = new StringBuilder();
+             String s="`"+source+"`";
+             String ou="`"+out+"`";
+             builder.append("Update `").append(source).append("`,`").append(out).append("` set ");
+             Set fields_keyset=Fields.keySet();
+             Object[] te=fields_keyset.toArray();
+             for (int i=0;i<Fields.size();i++){
+                 builder.append(ou).append(".`").append(te[i].toString()).append("`=").append(s).append(".`").append(Fields.get(te[i].toString())).append("`,");
+             }
+             builder.delete(builder.length()-1, builder.length());
+             builder.append("where ");
+             Set gg=usl.keySet();
+             Object[] te1=gg.toArray();
+             for (int i=0;i<usl.size();i++){
+                 builder.append(te1[i].toString()).append("='").append(usl.get(te1[i].toString())).append("' and ");
+             }
+             builder.delete(builder.length()-5, builder.length());
+             String sql=builder.toString();
+             st.executeUpdate(sql);
+         } finally {
+             try { st.close(); } catch (SQLException ignore) {}
+         }
+     } finally {
+         try { base.close(); } catch (SQLException ignore) {}
+     }
+  }
  public boolean delete(String id, String idValue) throws SQLException{
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
     boolean s=false;
-    
-        Connection base=Connect.getConnection("mySql", Server);
-    Statement st = base.createStatement();
-    String sql = "Delete from `"+Table+"` where "+id+"='"+idValue+"'" ;
-    int k=st.executeUpdate(sql);
-    if (k>0){
-        s=true;
+    Connection base=Connect.getConnection("mySql", Server);
+    try {
+        Statement st = base.createStatement();
+        try {
+            String sql = "Delete from `"+Table+"` where "+id+"='"+idValue+"'" ;
+            int k=st.executeUpdate(sql);
+            if (k>0){
+                s=true;
+            }
+        } finally {
+            try { st.close(); } catch (SQLException ignore) {}
+        }
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
     }
-    st.close();
-    base.close();
     return s;
  }  
  /**
@@ -628,21 +654,28 @@ public class SaveIntoBase extends Connect{
   * @throws SQLException 
   */
  public boolean delete(HashMap usl) throws SQLException{
-     boolean s=false; 
+    // ИСПРАВЛЕНО (утечка соединений): close в finally
+     boolean s=false;
     Connection base=Connect.getConnection("mySql", Server);
-    Statement st = base.createStatement();
-    StringBuilder builder = new StringBuilder();
-    builder.append("Delete from `"+Table+"` where ");
-    Set gg=usl.keySet();
-        Object[] te1=gg.toArray();
-        for (int i=0;i<usl.size();i++){
-           builder.append(te1[i].toString()).append("='").append(usl.get(te1[i].toString())).append("' and ");  
+    try {
+        Statement st = base.createStatement();
+        try {
+            StringBuilder builder = new StringBuilder();
+            builder.append("Delete from `"+Table+"` where ");
+            Set gg=usl.keySet();
+            Object[] te1=gg.toArray();
+            for (int i=0;i<usl.size();i++){
+                builder.append(te1[i].toString()).append("='").append(usl.get(te1[i].toString())).append("' and ");
+            }
+            builder.delete(builder.length()-5, builder.length());
+            String sql=builder.toString();
+            st.executeUpdate(sql);
+        } finally {
+            try { st.close(); } catch (SQLException ignore) {}
         }
-       builder.delete(builder.length()-5, builder.length());
-       String sql=builder.toString();
-        st.executeUpdate(sql);
-        st.close();
-        base.close();
+    } finally {
+        try { base.close(); } catch (SQLException ignore) {}
+    }
      return s;
  }
  /**

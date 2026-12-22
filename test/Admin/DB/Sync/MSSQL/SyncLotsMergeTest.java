@@ -167,4 +167,72 @@ public class SyncLotsMergeTest {
         assertEquals("77", SyncLots.noticeForRQ("77"));
         assertEquals("77", SyncLots.noticeForRQ(" 77 "));
     }
+
+    /** Строка mySQL (LotRK) со счётчиком Count. */
+    private HashMap myRowCount(String lotCode, String numbers, String use, String notice, String count) {
+        HashMap r = myRow(lotCode, numbers, use, notice);
+        r.put("Count", count);
+        return r;
+    }
+
+    /** Строка MSSQL (ИзвещенияЗаказыНомераИзделий) со счётчиком Количество. */
+    private HashMap rqRowCount(String lotCode, String numbers, String use, String notice, String count) {
+        HashMap r = rqRow(lotCode, numbers, use, notice);
+        r.put("Количество", count);
+        return r;
+    }
+
+    @Test
+    public void testNormalizeCount() {
+        // целое значение переносится как есть (пробелы вокруг допустимы)
+        assertEquals("5", SyncLots.normalizeCount("5"));
+        assertEquals("5", SyncLots.normalizeCount(" 5 "));
+        assertEquals("0", SyncLots.normalizeCount("0"));
+        assertEquals("120", SyncLots.normalizeCount("120"));
+        // null / пустое / текстовый мусор / дробное -> 0
+        assertEquals("0", SyncLots.normalizeCount(null));
+        assertEquals("0", SyncLots.normalizeCount(""));
+        assertEquals("0", SyncLots.normalizeCount("   "));
+        assertEquals("0", SyncLots.normalizeCount("N/A"));
+        assertEquals("0", SyncLots.normalizeCount("3.5"));
+        assertEquals("0", SyncLots.normalizeCount("12 шт"));
+        // отрицательное целое - переносится (integer)
+        assertEquals("-3", SyncLots.normalizeCount("-3"));
+    }
+
+    @Test
+    public void testMergeCountNonIntegerReplacedWithZero() {
+        // Количество в MSSQL НЕ integer (дробное) -> Count в mySQL = 0
+        HashMap my = myRowCount("L1", "1,2", "1", "0", "7");
+        HashMap rq = rqRowCount("L1", "1,2", "1", "0", "3.5");
+        assertTrue(SyncLots.mergeMySQLRowFromRQ(my, rq));
+        assertEquals("дробное Количество -> 0", "0", my.get("Count"));
+        // текстовый мусор -> 0
+        HashMap my2 = myRowCount("L1", "1,2", "1", "0", "7");
+        HashMap rq2 = rqRowCount("L1", "1,2", "1", "0", "N/A");
+        assertTrue(SyncLots.mergeMySQLRowFromRQ(my2, rq2));
+        assertEquals("текстовое Количество -> 0", "0", my2.get("Count"));
+        // null в MSSQL -> 0 в mySQL
+        HashMap my3 = myRowCount("L1", "1,2", "1", "0", "7");
+        HashMap rq3 = rqRowCount("L1", "1,2", "1", "0", null);
+        assertTrue(SyncLots.mergeMySQLRowFromRQ(my3, rq3));
+        assertEquals("null Количество -> 0", "0", my3.get("Count"));
+    }
+
+    @Test
+    public void testMergeCountIntegerTransferred() {
+        // целое Количество из MSSQL переносится в Count mySQL
+        HashMap my = myRowCount("L1", "1,2", "1", "0", "7");
+        HashMap rq = rqRowCount("L1", "1,2", "1", "0", "25");
+        assertTrue(SyncLots.mergeMySQLRowFromRQ(my, rq));
+        assertEquals("25", my.get("Count"));
+        // одинаковое целое - изменения нет
+        HashMap my2 = myRowCount("L1", "1,2", "1", "0", "25");
+        HashMap rq2 = rqRowCount("L1", "1,2", "1", "0", "25");
+        assertFalse(SyncLots.mergeMySQLRowFromRQ(my2, rq2));
+        // не-integer в обеих базах эквивалентны (0 == 0), лишний UPDATE не нужен
+        HashMap my3 = myRowCount("L1", "1,2", "1", "0", "3.5");
+        HashMap rq3 = rqRowCount("L1", "1,2", "1", "0", "N/A");
+        assertFalse(SyncLots.mergeMySQLRowFromRQ(my3, rq3));
+    }
 }

@@ -56,6 +56,10 @@ public class DB_mySQL_SYNC_STOP extends HttpServlet {
             Data.put("Work", "0");
             st.UpdatePR(null, Data,"control");
             out.println("<h1>Остановка синхронизации Выполнена</h1>");
+            // ДОБАВЛЕНО (утечка потоков/CPU): как в DB_MSSQL_SYNC_STOP -
+            // остановка репликации mySQL гасит таймеры серверов
+            // (DB_SYNC_SERVER_Timer), иначе планировщики продолжали жить.
+            Admin.DB.Sync.DB_SYNC_SERVER_Timer.shutdownAll();
             out.println("</body>");
             out.println("</html>");
         } catch (SQLException ex) {
