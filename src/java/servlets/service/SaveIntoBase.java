@@ -86,7 +86,7 @@ public class SaveIntoBase extends Connect{
         String sql = null;
         Set gg=Data.keySet();
         Object[] te=gg.toArray();
-        
+
            sql="Insert into `"+Table +"` (`";
                  for (int i=0;i<Data.size();i++){
                       sql=sql+te[i]+"`,`";
@@ -100,10 +100,18 @@ public class SaveIntoBase extends Connect{
                     else {
                         temp="0";
                     }
+                      /* ДОБАВЛЕНО 2026-12-22: экранирование кавычки обратным
+                         слешем. Раньше значение с ' (фамилия О'Коннор, любые
+                         вводимые поля формы регистрации) ломало INSERT
+                         синтаксически и, что хуже, позволяло дописать
+                         произвольный SQL (инъекция). Один проход replace
+                         экранирует и ', и \ (важно при NO_BACKSLASH_ESCAPES
+                         выключенном — MySQL по умолчанию понимает \'). */
+                      temp=temp.replace("\\","\\\\").replace("'","\\'");
                       sql=sql+temp+"','";
-                  }  
+                  }
                 sql=sql.substring(0,sql.length()-2)+")";
-                
+
         k=st.executeUpdate(sql);
         if (k>0){
             s=true;

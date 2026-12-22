@@ -196,7 +196,15 @@ public class UserClass {
      * @return- Класс user 
      */
     public User HashMapToUser (HashMap userhash){
-      User user = new User(); 
+      User user = new User();
+      /* ДОБАВЛЕНО 2026-12-22: при ненайденном пользователе HashMap пуст,
+         userhash.get("ID") == null и .toString() бросал NPE — сервлет
+         CheckUser ловил его как 500 вместо страницы ошибки/возврата на вход.
+         Теперь пустой HashMap -> null, вызывающий код считает это
+         «пользователь не найден». */
+      if (userhash == null || userhash.get("ID") == null || userhash.get("ID").toString().length() == 0){
+          return null;
+      }
       if (userhash.get("NName")!=null){
        user.setName(userhash.get("NName").toString());
       }
@@ -245,6 +253,34 @@ public class UserClass {
                 userhash.put("Password", user.getPassword());
       return userhash;
    }
+    /**
+     * Проверка существования логина в таблице «пользователи».
+     * ДОБАВЛЕНО 2026-12-22 для формы регистрации: раньше повторный логин
+     * падал голой ошибкой INSERT на errorRegistration.jsp, теперь AddUser
+     * до записи проверяет дубликат и возвращает пользователя на форму
+     * с понятным сообщением.
+     * @param login имя пользователя (Name)
+     * @return true — логин уже занят
+     */
+    public boolean loginExists(String login){
+        if (login == null || login.trim().length() == 0) return false;
+        GetElementsArray tt = new GetElementsArray("mySql","пользователи");
+        HashMap usl = new HashMap();
+        usl.put("Name", login.trim());
+        usl.put("Sort", "0");
+        Vector fields = new Vector();
+        fields.addElement("ID");
+        try {
+            Vector found = tt.GetElementsHashMap(usl, fields, 0, 0);
+            return found != null && !found.isEmpty();
+        } catch (SQLException ex) {
+            Logger.getLogger(UserClass.class.getName()).log(Level.SEVERE, null, ex);
+            /* при недоступной БД считаем логин свободным: INSERT ниже
+               всё равно честно упадёт на errorRegistration.jsp */
+            return false;
+        }
+    }
+
     public boolean saveUser(User user){
     boolean t=true;
          try
