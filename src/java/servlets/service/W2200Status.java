@@ -43,6 +43,13 @@ public class W2200Status {
     public static final String TABLE_STATUS = "w2200_status";
     /** Имя таблицы журнала скриншотов. */
     public static final String TABLE_SCREENS = "w2200_screens";
+    /**
+     * Максимум камер у одной установки W2200. У установки физически не
+     * больше двух камер; строки с Camera > 2 — ошибка определения у
+     * СТАРОГО клиента (ветки до web9-w2200-cam2-files-transfer), на
+     * сервере они в w2200_status не записываются.
+     */
+    public static final int MAX_CHAMBERS = 2;
 
     /**
      * Обработка одного запроса клиента. Различает состояние и скриншот
@@ -95,6 +102,18 @@ public class W2200Status {
                 continue;
             }
             HashMap ch = (HashMap) row;
+            // камер у установки не больше MAX_CHAMBERS (2): «камеры» 3-6 и
+            // далее — ошибка определения (ложный блоб на экране), строки
+            // в w2200_status не пишем
+            int camNo = 0;
+            try {
+                camNo = Integer.parseInt(nvl(ch.get("Camera")));
+            } catch (NumberFormatException ex) {
+                camNo = 0;
+            }
+            if (camNo < 1 || camNo > MAX_CHAMBERS) {
+                continue;
+            }
             try {
                 HashMap sav = new HashMap();
                 sav.put("Program_ID", id);
