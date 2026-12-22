@@ -301,6 +301,10 @@
         <servlet-class>servlets.archive.GetDateArchive</servlet-class>
     </servlet>
     <servlet>
+        <servlet-name>ArchiveFileDownload</servlet-name>
+        <servlet-class>servlets.archive.ArchiveFileDownload</servlet-class>
+    </servlet>
+    <servlet>
         <servlet-name>RegistrationBarCode</servlet-name>
         <servlet-class>servlets.Login.Servlets.RegistrationBarCode</servlet-class>
     </servlet>
@@ -1039,6 +1043,10 @@
     <servlet-mapping>
         <servlet-name>GetDateArchive</servlet-name>
         <url-pattern>/GetDateArchive</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>ArchiveFileDownload</servlet-name>
+        <url-pattern>/ArchiveFileDownload</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
         <servlet-name>RegistrationBarCode</servlet-name>

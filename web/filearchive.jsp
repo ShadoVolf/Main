@@ -6,7 +6,10 @@
     Дизайн — как у главной сводки. Фильтры Год/Месяц/Дата/Установка/Сортировка,
     каскад Год -> Месяц -> Дата через существующий сервлет GetDateArchive,
     данные через существующий класс servlets.archive.ArchiveData,
-    200 записей на страницу, скачивание напрямую с файлового сервера.
+    200 записей на страницу. Скачивание — через сервлет servlets.archive.ArchiveFileDownload:
+    если файла физически нет на текущем сервере, он автоматически скачивается
+    с другого сервера приложений (ServerList, Type='Aplication') в папку архива
+    и отдаётся пользователю.
 --%>
 
 <%@page import="java.util.Vector"%>
@@ -16,7 +19,6 @@
 <%@page import="servlets.service.GetElementsArray"%>
 <%@page import="servlets.psijournal.GetPsiMachine"%>
 <%@page import="servlets.GetMachineByID"%>
-<%@page import="servlets.Options.NPK2ServerConstants"%>
 <%@page import="Login.User"%>
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
 
@@ -106,6 +108,16 @@
         return "filearchive.jsp?year=" + y + "&month=" + m + "&date=" + d
                 + "&machine=" + mc + "&sort=" + st + "&page=" + pg;
     }
+
+    /* ===== Кодирование параметра ссылки (UTF-8 поддерживается любой JVM) ===== */
+
+    String faUrlEncode(String v) {
+        try {
+            return java.net.URLEncoder.encode(v, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
 %>
 
 <%
@@ -162,19 +174,6 @@
     Vector machines = new Vector();
     try {
         machines = new GetPsiMachine().get();
-    } catch (Exception ignored) { }
-
-    /* ===== Базовый каталог файлового архива на сервере ===== */
-
-    String archiveBase = null;
-    try {
-        HashMap sd = NPK2ServerConstants.get_SERVER_DIRECTORY();
-        if (sd != null) {
-            Object o = sd.get("WEB_FILES_ARCHIVE");
-            if (o != null && o.toString().trim().length() > 0) {
-                archiveBase = o.toString().trim();
-            }
-        }
     } catch (Exception ignored) { }
 
     /* ===== Пользователь или гостевой режим ===== */
@@ -338,7 +337,7 @@
             <div class="dash-pagehead">
                 <div>
                     <h1>Файловый архив установок</h1>
-                    <p class="subtitle">Таблица archive_files: ZIP-архивы измерений с установок · 200 записей на страницу · скачивание напрямую с файлового сервера</p>
+                    <p class="subtitle">Таблица archive_files: ZIP-архивы измерений с установок · 200 записей на страницу · скачивание с автовосстановлением файла с других серверов приложений</p>
                 </div>
                 <div class="actions">
                     <a class="btn btn-ghost" href="index.jsp">
@@ -451,8 +450,12 @@
                                        sizeTxt = df.format(Double.parseDouble(sizeRaw) / 1024.0) + " КБ";
                                    } catch (Exception e2) { sizeTxt = "—"; }
                                    String href = null;
-                                   if (archiveBase != null && name.length() > 0) {
-                                       href = archiveBase + path.replace("//", "/") + "/" + name;
+                                   if (name.length() > 0) {
+                                       /* Скачивание через сервлет ArchiveFileDownload: если файла
+                                          физически нет на текущем сервере, он восстанавливается
+                                          с другого сервера приложений (ServerList) */
+                                       href = "ArchiveFileDownload?Name=" + faUrlEncode(name)
+                                               + "&Path=" + faUrlEncode(path);
                                    }
                         %>
                             <tr>
