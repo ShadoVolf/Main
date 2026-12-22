@@ -47,7 +47,7 @@ public class Programs extends HttpServlet {
                         String ID = echo.get("ID").toString();
                         
                         switch (Command) {
-                            case "UpdateOptions": //Обновляет опции программы в соответсвии с локальным файлом 
+                            case "UpdateOptions": //Обновляет опции программы в соответсвии с локальным файлом
                                 ArrayList options = (ArrayList)echo.get("Options");
                                 programs pr = new programs();
                                 if (pr.updateProgramOptions(ID, options)){
@@ -57,6 +57,12 @@ public class Programs extends HttpServlet {
                                   result.put("Status", "False");  
                                 }
                                 result.put("ID", ID);
+                                break;
+                            case "StateEvent":
+                                //Событие состояния установки (Старт/Стоп):
+                                //журнал installation_state_log (таблица создаётся
+                                //автоматически при первом событии)
+                                result = new servlets.service.InstallationStateLog().receive(echo);
                                 break;
 
                         }

@@ -171,11 +171,16 @@ public class programs {
         String IP=data.get("IP").toString();
         String PR_Type=data.get("Type").toString();
         
-        //Проверка по IP и типу установки: если для этой установки уже есть запись
-        //и IP совпадает - повторную регистрацию не выполняем
+        //Проверка по IP, типу установки И СЕРИЙНОМУ НОМЕРУ: если для этой
+        //установки уже есть запись и IP+Serial совпадают - повторную
+        //регистрацию не выполняем. Раньше проверка шла только по {IP, Type}:
+        //при смене серийного номера на том же IP клиент получал ЧУЖОЙ ID
+        //(чужой серийный номер, включая "User") и далее все записи опций
+        //и регистрации ложились в чужую строку Program_Options_ID.
         HashMap exist_check = new HashMap();
         exist_check.put("IP", IP);
         exist_check.put("Type", PR_Type);
+        exist_check.put("Serial", Serial);
         String ExistID = getProgramID(exist_check);
         if (ExistID != null && ExistID.length() > 0){
             String mes = "Повторная регистрация не выполнена: для установки уже есть запись ID "+ExistID+" IP "+IP+" Программа "+PR_Type+" Серийный номер установки "+Serial;
@@ -277,11 +282,16 @@ public class programs {
             String IP=data.get("IP").toString();
             String PR_Type=data.get("Type").toString();
             
-            //Проверка по IP и типу установки: если для этой установки уже есть запись
-            //и IP совпадает - повторную регистрацию не выполняем
+            //Проверка по IP, типу И СЕРИЙНОМУ НОМЕРУ "User": если для этой
+            //пользовательской программы уже есть запись и IP совпадает -
+            //повторную регистрацию не выполняем. Раньше проверка шла только
+            //по {IP, Type}: пользовательская программа (Serial="User") на том
+            //же IP могла получить чужую запись (и наоборот, программа
+            //установки - "пользовательскую" строку).
             HashMap exist_check = new HashMap();
             exist_check.put("IP", IP);
             exist_check.put("Type", PR_Type);
+            exist_check.put("Serial", "User");
             String ExistID = getProgramID(exist_check);
             if (ExistID != null && ExistID.length() > 0){
                 String mes = "Повторная регистрация не выполнена: для установки уже есть запись ID "+ExistID+" IP "+IP+" Программа "+PR_Type;

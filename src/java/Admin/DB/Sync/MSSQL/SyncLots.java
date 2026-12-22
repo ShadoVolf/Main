@@ -211,11 +211,18 @@ public class SyncLots {
     * @param detail подробности (перечень строк)
     */
    private void warnDupMail(String subject, String detail){
-       log_warn(subject + (detail == null || detail.isEmpty() ? "" : "\n" + detail));
+       // Отметка для оценки LLM (классификатор писем на почтовом сервере
+       // раскладывает по ключевым словам): явный тег уровня сообщения.
+       // «Warning (Предупреждение)» в теме и начале текста.
+       String tagged = "[Warning (Предупреждение)] " + subject;
+       log_warn(tagged + (detail == null || detail.isEmpty() ? "" : "\n" + detail));
+       String body = (detail == null || detail.isEmpty())
+               ? tagged
+               : tagged + "\n\n" + detail;
        try {
            Mail mm = new Mail();
            boolean sent = mm.sendText(null, MailBoxes.getAddress(MailBoxes.BOX_MAIN_WARNING),
-                   NPK2ServerConstants.EMAIL, subject, detail == null ? subject : subject + "\n\n" + detail);
+                   NPK2ServerConstants.EMAIL, tagged, body);
            if (!sent && Mail.getLastError() != null && !Mail.getLastError().isEmpty()){
                System.err.println("SyncLots: не отправлено предупреждение на почту (" + Mail.getLastError() + ")");
            }
