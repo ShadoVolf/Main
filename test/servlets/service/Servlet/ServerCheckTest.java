@@ -85,4 +85,20 @@ public class ServerCheckTest {
         assertEquals("null -> пусто", "", m.invoke(check, (Object) null).toString());
         assertEquals("значение с пробелами обрезается", "8085", m.invoke(check, " 8085 ").toString());
     }
+
+    @Test
+    public void testParseId() {
+        // разбор параметра ID: номер строки ServerList или null (все серверы)
+        assertEquals("8", ServerCheck.parseId("8"));
+        assertEquals("пробелы обрезаются", "8", ServerCheck.parseId(" 8 "));
+        assertEquals("ведущие нули нормализуются", "8", ServerCheck.parseId("08"));
+        assertEquals("большое число", "12345", ServerCheck.parseId("12345"));
+        assertNull("null -> все серверы", ServerCheck.parseId(null));
+        assertNull("пусто -> все серверы", ServerCheck.parseId(""));
+        assertNull("пробел -> все серверы", ServerCheck.parseId("   "));
+        assertNull("буквы -> все серверы", ServerCheck.parseId("abc"));
+        assertNull("число с буквой -> все серверы", ServerCheck.parseId("8a"));
+        assertNull("отрицательное -> все серверы", ServerCheck.parseId("-8"));
+        assertNull("длиннее 10 цифр -> все серверы", ServerCheck.parseId("12345678901"));
+    }
 }

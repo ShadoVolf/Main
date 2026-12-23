@@ -77,21 +77,11 @@ public class ServerCheck extends HttpServlet {
 
         /* Режим: ID=N - проверка одного сервера (кнопка в строке),
            иначе - все строки ServerList последовательно */
-        String onlyId = request.getParameter("ID");
-        if (onlyId != null) {
-            onlyId = onlyId.trim();
-            if (onlyId.length() == 0 || onlyId.length() > 10) {
-                onlyId = null;
-            } else {
-                for (int i = 0; i < onlyId.length(); i++) {
-                    char c = onlyId.charAt(i);
-                    if (c < '0' || c > '9') {
-                        onlyId = null;
-                        break;
-                    }
-                }
-            }
-        }
+        String onlyId = parseId(request.getParameter("ID"));
+        /* Запрос в консоль сервера (catalina.out): видно, что именно пришло
+           от страницы и с какими параметрами */
+        System.err.println("[ServerCheck] запрос от " + request.getRemoteAddr()
+                + ": GET ServerCheck" + (onlyId == null ? "" : "?ID=" + onlyId));
 
         ArrayList servers = new ArrayList();
         String dbError = null;
@@ -99,13 +89,22 @@ public class ServerCheck extends HttpServlet {
             GetElementsArray t = new GetElementsArray("mySql", "ServerList");
             HashMap usl = new HashMap();
             usl.put("Sort", "ID");
-            usl.put("SortWay", "ASC");
+            /* ВАЖНО: SortWay в usl НЕ класть! GetElementsHashMap строит WHERE из
+               ВСЕХ ключей usl (кроме Sort) - "SortWay='ASC'" попадал в WHERE как
+               несуществующая колонка и валил каждый запрос (некорректный ответ).
+               Перегрузка без SortWay сортирует по умолчанию ASC. */
             if (onlyId != null) {
                 usl.put("ID", onlyId);
             }
             Vector rows = t.GetElementsHashMap(usl, null, 0, 0);
             for (int i = 0; i < rows.size(); i++) {
                 HashMap row = (HashMap) rows.get(i);
+                /* Двойная страховка: точное совпадение ID с запрошенным
+                   (фильтр GetElementsHashMap игнорирует значение "0" и вообще
+                   не должен решать, какую строку проверяет страница) */
+                if (onlyId != null && !onlyId.equals(parseId(nvl(row.get("ID"))))) {
+                    continue;
+                }
                 HashMap srv = new HashMap();
                 srv.put("id", nvl(row.get("ID")));
                 srv.put("type", nvl(row.get("Type")));
@@ -121,6 +120,9 @@ public class ServerCheck extends HttpServlet {
             }
         } catch (Exception ex) {
             dbError = String.valueOf(ex);
+            /* в консоль сервера (catalina.out): какой запрос выполнялся и что упало */
+            System.err.println("[ServerCheck] ID=" + (onlyId == null ? "все" : onlyId)
+                    + ", ошибка чтения ServerList: " + ex);
         }
 
         /* ПОСЛЕДОВАТЕЛЬНАЯ проверка: живой лог страницы должен отражать
@@ -416,6 +418,33 @@ public class ServerCheck extends HttpServlet {
             throw new IllegalStateException("Строка ServerList #" + srv.get("id") + " не найдена");
         }
         return (HashMap) rows.get(0);
+    }
+
+    /**
+     * Разбор параметра ID: "8" -> "8" (номер строки ServerList для проверки
+     * одного сервера), null/пусто/нечисловое/длиннее 10 цифр -> null (все).
+     * Вынесен отдельно: тестируется юнит-тестом без контейнера.
+     */
+    static String parseId(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String s = raw.trim();
+        if (s.length() == 0 || s.length() > 10) {
+            return null;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return null;
+            }
+        }
+        /* ведущие нули не влияют на номер ("08" = 8) */
+        long v = 0;
+        for (int i = 0; i < s.length(); i++) {
+            v = v * 10 + (s.charAt(i) - '0');
+        }
+        return String.valueOf(v);
     }
 
     /** null -> "" (строковое значение поля). */

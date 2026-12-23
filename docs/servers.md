@@ -66,7 +66,7 @@ alert-сервер RoketBot — см. `docs/alert_server.md`.
 | Компонент | Назначение |
 | --- | --- |
 | `web/servercheck.jsp` | Страница: таблица ServerList, кнопка «Проверить все», кнопка «Проверить» в каждой строке, ЖИВОЙ ЛОГ «запрос/ответ», автозапуск проверки при открытии |
-| `servlets.service.Servlet.ServerCheck` | Сервлет проверки: без параметра ID — все строки ServerList ПОСЛЕДОВАТЕЛЬНО; с параметром `ID=N` — один сервер; в ответе для каждого сервера массив `log` (шаги «запрос/ответ») |
+| `servlets.service.Servlet.ServerCheck` | Сервлет проверки: без параметра ID — все строки ServerList ПОСЛЕДОВАТЕЛЬНО; с параметром `ID=N` — один сервер (нормализация `parseId`: «08» → 8, нечисловое → все); в ответе для каждого сервера массив `log` (шаги «запрос/ответ»); каждый входящий запрос пишется в catalina.out (`[ServerCheck] запрос от <IP>: GET ServerCheck?ID=N`) |
 | `servlets.service.AlertSender.sendTestAlert(host, port, token[, exchange])` | Тестовое сообщение на alert-сервер (POST /alert, общий канал ALERT_CHANNEL); при `exchange != null` в HashMap пишется обмен «запрос/ответ» для живого лога |
 
 Проверка по типам серверов:
@@ -98,7 +98,19 @@ alert-сервер RoketBot — см. `docs/alert_server.md`.
   («Проверка: N из M»);
 * при проверке alert-сервера в общий канал Rocket.Chat реально уходит
   короткое тестовое сообщение (не только TCP);
-* токены и пароли в лог не пишутся.
+* токены и пароли в лог не пишутся;
+* запрос виден в живом логе СРАЗУ при отправке (`>> GET ServerCheck?ID=N`),
+  а не после ответа; при сбое (HTTP != 200, не-JSON, пустой список) в лог
+  пишется причина и сырой ответ сервера (обрезан до 200 символов, полный —
+  в консоли браузера, F12: `[ServerCheck] << HTTP <код> <тело>`);
+* каждый запрос/ответ дублируется в консоль браузера (`console.log`
+  `[ServerCheck] >>/<< ...`) и в catalina.out на стороне Tomcat;
+* ЛОВУШКА `SortWay`: `servlets.service.GetElementsArray.GetElementsHashMap`
+  строит WHERE из ВСЕХ ключей `usl`, кроме `Sort` — класть туда `SortWay`
+  нельзя (получится `where \`SortWay\`='ASC'` — несуществующая колонка,
+  SQLException, «некорректный ответ» на странице). Сортировка по умолчанию
+  и так ASC; класс `Admin.DB.Read.GetElementsArray`, в отличие от
+  `servlets.service`, `SortWay` из `usl` извлекает — там ловушки нет.
 
 ## Изменение 2026-12-15: исправлена ложная ошибка getSyncDirectory
 

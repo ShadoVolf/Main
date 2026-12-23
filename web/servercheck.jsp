@@ -448,7 +448,7 @@
 
     /* ===== Обновление строки таблицы по результату ===== */
 
-    function applyResult(s, reqText) {
+    function applyResult(s) {
         var tr = document.querySelector('#scTable tbody tr[data-sid="' + s.id + '"]');
         if (!tr) { return; }
         var st = tr.querySelector('.sc-status');
@@ -460,7 +460,6 @@
         if (dt) { dt.textContent = s.details || ''; dt.title = s.details || ''; }
         if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
         /* строки лога сервера: запрос -> ответ */
-        if (reqText) { logRequest(reqText); }
         if (s.log) {
             for (var j = 0; j < s.log.length; j++) {
                 var line = s.log[j];
@@ -474,6 +473,12 @@
 
     /* ===== Проверка ОДНОГО сервера (кнопка в строке или шаг общего цикла) ===== */
 
+    /* Обрезка длинного сырого ответа для строки лога (полный - в консоли браузера) */
+    function scShort(raw, max) {
+        var s = String(raw == null ? '' : raw);
+        return s.length > max ? s.substring(0, max) + '… (' + s.length + ' симв., полный ответ - в консоли браузера F12)' : s;
+    }
+
     function checkOne(id, done) {
         var tr = document.querySelector('#scTable tbody tr[data-sid="' + id + '"]');
         var stCell = tr ? tr.querySelector('.sc-status') : null;
@@ -481,30 +486,54 @@
         if (stCell) { stCell.innerHTML = '<span class="status warn">проверка…</span>'; }
         if (rb) { rb.disabled = true; rb.classList.add('is-loading'); }
 
+        /* Запрос виден в живом логе СРАЗУ при отправке (не после ответа),
+           дублируется в консоль браузера - F12 */
+        var url = 'ServerCheck?ID=' + encodeURIComponent(id);
+        logRequest('GET ' + url + ' (проверка сервера #' + id + ')');
+        try { console.log('[ServerCheck] >> GET ' + url); } catch (e) { }
+
         var x = new XMLHttpRequest();
-        x.open('GET', 'ServerCheck?ID=' + encodeURIComponent(id), true);
+        x.open('GET', url, true);
         x.onreadystatechange = function () {
             if (x.readyState !== 4) { return; }
+            /* HTTP-уровень всегда виден: код, сырой ответ (обрезан в логе,
+               полностью - в консоли браузера) */
+            try { console.log('[ServerCheck] << HTTP ' + x.status + ' ' + x.responseText); } catch (e) { }
             if (x.status !== 200) {
-                logResponse('HTTP ' + x.status + ' — проверка сервера #' + id + ' не выполнена (нет прав или ошибка сервера)');
+                logResponse('HTTP ' + x.status + ' — проверка сервера #' + id
+                    + ' не выполнена (нет прав или ошибка сервера)'
+                    + (x.responseText ? '; ответ: ' + scShort(x.responseText, 200) : ' (тело ответа пусто)'));
                 if (stCell) { stCell.innerHTML = statusBadge('fail'); }
                 if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
                 if (done) { done('fail'); }
                 return;
             }
             var data;
-            try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-            if (!data || !data.servers || !data.servers.length) {
-                logResponse('некорректный ответ для сервера #' + id);
-                if (stCell) { stCell.innerHTML = statusBadge('fail'); }
-                if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
-                if (done) { done('fail'); }
-                return;
+            try { data = JSON.parse(x.responseText); } catch (e) {
+                logResponse('сервер #' + id + ': ответ не JSON — ' + scShort(x.responseText, 200));
+                return afterBad(id, stCell, rb, done);
             }
-            applyResult(data.servers[0], 'GET ServerCheck?ID=' + id + ' (проверка сервера #' + id + ')');
+            if (!data || !data.servers) {
+                logResponse('сервер #' + id + ': в ответе нет массива servers — ' + scShort(x.responseText, 200));
+                return afterBad(id, stCell, rb, done);
+            }
+            if (!data.servers.length) {
+                /* Сервлет вернул пустой список: либо строки нет (ID), либо ошибка БД */
+                logResponse('сервер #' + id + ': список серверов пуст'
+                    + (data.dberror ? ' — ошибка БД: ' + data.dberror : ' — строка ServerList не найдена'));
+                return afterBad(id, stCell, rb, done);
+            }
+            applyResult(data.servers[0]);
             if (done) { done(data.servers[0].check); }
         };
         x.send(null);
+    }
+
+    /* Завершение неудачной проверки одной строки: статус "недоступен", кнопка снова активна */
+    function afterBad(id, stCell, rb, done) {
+        if (stCell) { stCell.innerHTML = statusBadge('fail'); }
+        if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
+        if (done) { done('fail'); }
     }
 
     /* ===== Общая проверка: ПОСЛЕДОВАТЕЛЬНО, по одному серверу за раз ===== */
