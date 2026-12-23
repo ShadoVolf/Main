@@ -39,6 +39,14 @@ import java.util.HashMap;
  * (сервлет Programs) не ждёт сетевого запроса и не падает, если alert-сервер
  * недоступен - сообщение просто фиксируется в журнале ошибок консоли.
  *
+ * ТЕСТОВОЕ сообщение (sendTestAlert, страница проверки серверов) повторяет
+ * диагностику РАБОЧИХ отправок P Mail Server (mail_server/alerts.py):
+ * не-ASCII токен не отправляется вовсе; тело ответа разбирается ДО вердикта
+ * (причина {"ok":false,"error":...} не теряется); при отказе общего канала
+ * (HTTP 5xx: ALERT_CHANNEL не задан / Rocket.Chat отклонил #alerts) тест
+ * повторяется на канал ПСИ POST /psi - тем маршрутом, которым на стенде
+ * идут рабочие отправки; доставка любым каналом считается успехом.
+ *
  * Java 1.7 (сервер), без внешних библиотек.
  */
 public class AlertSender {
@@ -123,22 +131,59 @@ public class AlertSender {
     }
 
     /**
-     * То же с записью обмена "запрос/ответ" для ЖИВОГО ЛОГА страницы проверки
-     * (servercheck.jsp): exchange != null - в HashMap кладутся ключи
-     * "request" ("POST http://IP:Port/alert" + тело JSON) и "response"
-     * ("HTTP <код> <тело ответа>" либо текст исключения).
-     * Токен в обмен НЕ пишется (секретное значение).
+     * ТЕСТОВОЕ сообщение для страницы проверки доступности серверов
+     * (servercheck.jsp): синхронная отправка на alert-сервер. Использует
+     * переданные адрес/порт/токен из ServerList, НЕ кэш AlertSender -
+     * страница проверяет строку ServerList как есть.
      *
-     * @param exchange приёмник обмена (HashMap) или null - обмен не нужен
+     * Диагностика как у РАБОЧИХ отправок P Mail Server (alerts.py):
+     *  - токен проверяется на ASCII ДО отправки (не-ASCII токен нельзя
+     *    передать в HTTP-заголовке - запрос не отправляется);
+     *  - тело ответа разбирается ДО вынесения вердикта: причина
+     *    {"ok": false, "error": ...} попадает в reason, а не теряется;
+     *  - если общий канал не настроен/не принят (HTTP 5xx: ALERT_CHANNEL
+     *    не задан, Rocket.Chat отклонил #alerts), тест повторяется на
+     *    канал ПСИ POST /psi - тот же маршрут, которым на стенде идут
+     *    рабочие отправки (PSI_CHANNEL); доставка любым каналом = успех.
+     *
+     * @param host адрес alert-сервера (IP из ServerList, Type='Alert')
+     * @param port порт alert-сервера (Port из ServerList, пусто = 8085)
+     * @param token токен X-Alert-Token (Login из ServerList, может быть пуст)
+     * @param exchange приёмник обмена для ЖИВОГО ЛОГА страницы: ключи
+     *        request/response (первая попытка), request2/response2
+     *        (повтор на канал ПСИ, если был), reason (причина на русском),
+     *        hint (подсказка оператору), channel (alert|psi - чем доставлено).
+     *        Токен в обмен НЕ пишется.
      * @return true - alert-сервер принял сообщение и ответил {"ok": true}
      */
     public static boolean sendTestAlert(String host, String port, String token, HashMap exchange) {
+        /* Токен идёт в HTTP-заголовок X-Alert-Token: только ASCII
+           (латиница/цифры). Кириллический токен Java передаст искажённым,
+           httpx (P Mail Server) падает с UnicodeEncodeError ещё до отправки -
+           в обоих случаях бот ответит 401 без понятной причины. Поэтому
+           не-ASCII токен не отправляем вовсе, сразу причина и подсказка. */
+        if (token != null && !isAscii(token)) {
+            if (exchange != null) {
+                exchange.put("request", "POST http://" + nvl(host) + ":" + nvl(port) + ALERT_PATH
+                        + "  (запрос НЕ отправлен: токен содержит не-ASCII символы)");
+                exchange.put("response", "нет ответа - запрос не отправлялся");
+                exchange.put("reason", "токен X-Alert-Token содержит не-ASCII символы ("
+                        + countNonAscii(token) + " шт.) - такой токен нельзя передать в HTTP-заголовке");
+                exchange.put("hint", "задайте токен латиницей/цифрами в Login строки ServerList "
+                        + "и тот же ALERT_HTTP_TOKEN в .env RoketBot (GET /health работает без токена, "
+                        + "поэтому «в браузере сервер виден», а POST - нет)");
+                exchange.put("channel", "");
+            }
+            return false;
+        }
         if (testMode) {
             lastTestRequest = "Test|" + host + "|" + port;
             if (exchange != null) {
                 exchange.put("request", "POST http://" + host + ":" + port + ALERT_PATH
                         + "  {\"level\":\"info\",\"source\":\"Тест доступности сервера Main\",...} (testMode)");
                 exchange.put("response", "HTTP 200 {\"ok\":true} (testMode)");
+                exchange.put("reason", "тестовый режим (testMode)");
+                exchange.put("channel", "alert");
             }
             return host != null && host.trim().length() > 0;
         }
@@ -146,10 +191,119 @@ public class AlertSender {
             return false;
         }
         String p = (port == null || port.trim().length() == 0) ? "8085" : port.trim();
-        return post("info", "Тест доступности сервера Main",
-                "Проверка связи с alert-сервером " + host + ":" + p
-                + " со страницы контроля серверов: сообщение доставлено, канал Rocket.Chat работает",
-                "test", host.trim(), p, (token == null ? "" : token.trim()), ALERT_PATH, exchange);
+        String text = "Проверка связи с alert-сервером " + host.trim() + ":" + p
+                + " со страницы контроля серверов: сообщение доставлено, канал Rocket.Chat работает";
+        /* 1. Основная попытка: POST /alert -> общий канал ALERT_CHANNEL */
+        AlertResult r = postOnce("info", "Тест доступности сервера Main", text, "test",
+                host.trim(), p, token == null ? "" : token.trim(), ALERT_PATH, exchange);
+        if (r.delivered) {
+            putIf(exchange, "reason", "тестовое сообщение доставлено (HTTP 200 {\"ok\":true})");
+            putIf(exchange, "channel", "alert");
+            return true;
+        }
+        String reason;
+        String hint;
+        if (r.code == 401) {
+            reason = "токен отклонён (HTTP 401)" + (r.error.length() > 0 ? ": " + r.error : "")
+                    + " - GET /health работает без токена, поэтому «в браузере сервер виден», а POST - нет";
+            hint = "сравните Login строки ServerList (X-Alert-Token) с ALERT_HTTP_TOKEN в .env RoketBot: "
+                    + "они должны совпадать (латиница/цифры); если токен на боте не задан - очистите Login";
+        } else if (r.code == 404) {
+            reason = "путь не найден (HTTP 404)" + (r.error.length() > 0 ? ": " + r.error : "")
+                    + " - alert-сервер должен принимать POST /alert";
+            hint = "проверьте версию RoketBot на стенде: HTTP-сервер оповещений есть "
+                    + "в ветке feat/psi-channel-webui-startup-notify (python alert_server.py)";
+        } else if (r.code == 0) {
+            reason = "alert-сервер не ответил: " + (r.t == null ? "нет соединения" : String.valueOf(r.t));
+            hint = "проверьте, что alert-сервер запущен (python alert_server.py или кнопка «Alert-сервер» "
+                    + "в веб-консоли бота), и что порт " + p + " открыт между машинами "
+                    + "(GET http://" + host.trim() + ":" + p + "/health в браузере должен отвечать {\"ok\":true})";
+        } else if (r.code == 400 || (r.code == 200 && !r.delivered)) {
+            reason = "запрос отклонён (HTTP " + r.code + ")"
+                    + (r.error.length() > 0 ? ": " + r.error : "")
+                    + (r.body.length() > 0 ? " | ответ: " + r.body : "");
+            hint = "проверьте версию alert-сервера RoketBot и его лог (component rocketbot.alert)";
+        } else {
+            /* HTTP 5xx: сервер жив, но не смог доставить в ОБЩИЙ канал
+               (ALERT_CHANNEL не задан в .env бота, или Rocket.Chat отклонил
+               #alerts, или канал не существует). На стенде рабочие отправки
+               идут в ДРУГОЙ канал - ПСИ (PSI_CHANNEL): повторяем туда. */
+            reason = "общий канал не принял сообщение (HTTP " + r.code + ")"
+                    + (r.error.length() > 0 ? ": " + r.error : "");
+            AlertResult r2 = postOnce("info", "Тест доступности сервера Main", text, "test",
+                    host.trim(), p, token == null ? "" : token.trim(), PSI_PATH, exchange, "2");
+            if (r2.delivered) {
+                putIf(exchange, "reason", reason
+                        + "; доставлено в канал ПСИ (POST /psi -> PSI_CHANNEL) - "
+                        + "этим же маршрутом идут рабочие события установок");
+                putIf(exchange, "hint", "общий канал ALERT_CHANNEL не используется: сообщения уходят "
+                        + "в канал ПСИ PSI_CHANNEL; если нужен отдельный общий канал - задайте "
+                        + "ALERT_CHANNEL в .env RoketBot");
+                putIf(exchange, "channel", "psi");
+                return true;
+            }
+            reason = reason + "; канал ПСИ тоже не принял (HTTP " + r2.code + ")"
+                    + (r2.error.length() > 0 ? ": " + r2.error : "")
+                    + (r2.t != null ? " " + r2.t : "");
+            hint = "проверьте на стороне RoketBot: каналы ALERT_CHANNEL/PSI_CHANNEL в .env, "
+                    + "доступность Rocket.Chat (RC_URL), логин бота RC_BOT_USER/RC_BOT_PASSWORD "
+                    + "и участие бота в каналах (лог бота, component rocketbot.alert)";
+        }
+        putIf(exchange, "reason", reason);
+        putIf(exchange, "hint", hint);
+        putIf(exchange, "channel", "");
+        System.err.println("AlertSender: тестовое сообщение не доставлено (" + reason + ")");
+        return false;
+    }
+
+    /** put в exchange, если exchange != null (живой лог необязателен). */
+    private static void putIf(HashMap exchange, String key, String value) {
+        if (exchange != null) {
+            exchange.put(key, value);
+        }
+    }
+
+    /** true - строка состоит только из ASCII (HTTP-заголовок). */
+    static boolean isAscii(String s) {
+        if (s == null) {
+            return true;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7F) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Количество не-ASCII символов (для сообщения причины). */
+    private static int countNonAscii(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7F) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** null -> "" (строковое значение). */
+    private static String nvl(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** Результат одной попытки POST (разбор ДО вердикта - как P Mail Server). */
+    private static class AlertResult {
+        /** HTTP 200 и {"ok": true} - сообщение принято ботом. */
+        boolean delivered;
+        /** HTTP-код; 0 - соединения нет (исключение t). */
+        int code;
+        /** Тело ответа (обрезано). */
+        String body = "";
+        /** Поле error из JSON ответа (причина от alert-сервера). */
+        String error = "";
+        /** Исключение соединения (если запрос не дошёл). */
+        Throwable t;
     }
 
     /**
@@ -160,7 +314,7 @@ public class AlertSender {
      */
     private static boolean postPsi(String level, String source, String text) {
         synchronized (SEND_LOCK) {
-            return post(level, source, text, "psi", host, port, token, PSI_PATH, null);
+            return postOnce(level, source, text, "psi", host, port, token, PSI_PATH, null).delivered;
         }
     }
 
@@ -175,20 +329,24 @@ public class AlertSender {
      */
     private static boolean post(String level, String source, String text, String type,
             String host, String port, String token, String path) {
-        return post(level, source, text, type, host, port, token, path, null);
+        return postOnce(level, source, text, type, host, port, token, path, null).delivered;
     }
 
     /**
-     * То же с записью обмена "запрос/ответ" (exchange != null) для живого
-     * лога страницы проверки. При HTTP >= 400 тело ошибки читается с
-     * getErrorStream() - в лог попадает причина сбоя бота (например
-     * {"error":"bad token"}), а не пустая строка.
+     * Одна попытка POST с разбором ответа (как рабочие отправки P Mail
+     * Server, alerts.py: тело ответа читается ДО вынесения вердикта -
+     * alert-сервер RoketBot возвращает причину в JSON
+     * {"ok": false, "error": ...} и при 401/502, и именно её должен
+     * видеть оператор).
      *
-     * @param exchange приёмник обмена (HashMap) или null
-     * @return true - alert-сервер ответил {"ok": true}
+     * exchange != null - для живого лога: ключи request"+suffix/response"+suffix
+     * ("HTTP <код> <тело>" либо текст исключения). Токен в обмен НЕ пишется.
+     * При HTTP >= 400 тело ошибки читается с getErrorStream() - в лог
+     * попадает причина сбоя бота, а не пустая строка.
      */
-    private static boolean post(String level, String source, String text, String type,
-            String host, String port, String token, String path, HashMap exchange) {
+    private static AlertResult postOnce(String level, String source, String text, String type,
+            String host, String port, String token, String path, HashMap exchange, String suffix) {
+        AlertResult r = new AlertResult();
         HttpURLConnection con = null;
         try {
             StringBuilder body = new StringBuilder(256);
@@ -200,12 +358,16 @@ public class AlertSender {
                     .append("}");
             URL url = new URL("http://" + host + ":" + port + path);
             if (exchange != null) {
-                exchange.put("request", "POST http://" + host + ":" + port + path + "  " + body);
+                exchange.put("request" + suffix,
+                        "POST http://" + host + ":" + port + path + "  " + body);
             }
             con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("POST");
             con.setConnectTimeout(5000);
-            con.setReadTimeout(10000);
+            /* bot RoketBot отправляет в Rocket.Chat с таймаутом 15 с:
+               чтение ответа ждём чуть дольше, чтобы медленный Rocket.Chat
+               не выглядел как «сервер не отвечает» */
+            con.setReadTimeout(20000);
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             if (token != null && token.length() > 0) {
@@ -226,26 +388,100 @@ public class AlertSender {
                 resp = readAll(con.getInputStream());
             }
             if (exchange != null) {
-                exchange.put("response", "HTTP " + code + (resp.length() > 0 ? " " + resp : " (пустой ответ)"));
+                exchange.put("response" + suffix,
+                        "HTTP " + code + (resp.length() > 0 ? " " + resp : " (пустой ответ)"));
             }
-            boolean ok = code == 200 && resp.contains("\"ok\"") && resp.contains("true");
-            if (!ok) {
+            r.code = code;
+            r.body = resp;
+            r.error = jsonField(resp, "error");
+            /* Вердикт: 200 и {"ok": true} (поле ok из ответа бота,
+               не просто «строка содержит true») */
+            r.delivered = code == 200 && "true".equalsIgnoreCase(jsonField(resp, "ok"));
+            if (!r.delivered) {
                 System.err.println("AlertSender: сообщение (" + type + ") не доставлено в Rocket.Chat ("
                         + code + " " + resp + ")");
             }
-            return ok;
         } catch (Throwable t) {
             // alert-сервер недоступен - не влияет на основную обработку
+            r.t = t;
             if (exchange != null) {
-                exchange.put("response", "ОШИБКА: " + t);
+                exchange.put("response" + suffix, "ОШИБКА СОЕДИНЕНИЯ: " + t);
             }
             System.err.println("AlertSender: ошибка доставки сообщения (" + type + ") в Rocket.Chat: " + t);
-            return false;
         } finally {
             if (con != null) {
                 con.disconnect();
             }
         }
+        return r;
+    }
+
+    /** Перегрузка без суффикса ключей обмена (основная попытка). */
+    private static AlertResult postOnce(String level, String source, String text, String type,
+            String host, String port, String token, String path, HashMap exchange) {
+        return postOnce(level, source, text, type, host, port, token, path, exchange, "");
+    }
+
+    /**
+     * Значение простого строкового/булевого поля из JSON-ответа
+     * ("error": "..." / "ok": true) - без внешних библиотек: ответ
+     * alert-сервера короткий {"ok": true} или {"ok": false, "error": "..."}.
+     * Экранированные кавычки внутри значения не поддерживаются - бот их
+     * не присылает; null-ключи/числа не разбираются.
+     */
+    static String jsonField(String json, String field) {
+        if (json == null) {
+            return "";
+        }
+        int i = json.indexOf("\"" + field + "\"");
+        if (i < 0) {
+            return "";
+        }
+        i = json.indexOf(':', i + field.length() + 2);
+        if (i < 0) {
+            return "";
+        }
+        i++;
+        while (i < json.length() && (json.charAt(i) == ' ' || json.charAt(i) == '\t')) {
+            i++;
+        }
+        if (i >= json.length()) {
+            return "";
+        }
+        char c = json.charAt(i);
+        if (c == '"') {
+            StringBuilder b = new StringBuilder(64);
+            for (int j = i + 1; j < json.length(); j++) {
+                char cj = json.charAt(j);
+                if (cj == '\\' && j + 1 < json.length()) {
+                    char next = json.charAt(j + 1);
+                    if (next == '"' || next == '\\' || next == '/') {
+                        b.append(next);
+                    } else if (next == 'n') {
+                        b.append('\n');
+                    } else if (next == 'r') {
+                        b.append('\r');
+                    } else if (next == 't') {
+                        b.append('\t');
+                    } else {
+                        b.append(cj).append(next);
+                    }
+                    j++;
+                    continue;
+                }
+                if (cj == '"') {
+                    break;
+                }
+                b.append(cj);
+            }
+            return b.toString();
+        }
+        /* не-строковое значение до , или }: true/false/число */
+        int j = i;
+        while (j < json.length() && json.charAt(j) != ',' && json.charAt(j) != '}') {
+            j++;
+        }
+        return json.substring(i, j).trim();
     }
 
     /** Чтение ответа (ограничение 4 КБ - ответ короткий {"ok":true}). */

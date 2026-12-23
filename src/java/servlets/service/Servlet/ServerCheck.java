@@ -30,9 +30,13 @@ import servlets.service.GetElementsArray;
  *   Aplication/Mail/Report/... - TCP-соединение IP:Port
  *     (для серверов приложений дополнительно HTTP GET /Main/ - живой Tomcat);
  *   mySql/MariaDB/MSSql       - JDBC-подключение и тестовый SELECT 1;
- *   Alert - TCP-порт + ТЕСТОВОЕ СООБЩЕНИЕ (AlertSender.sendTestAlert,
- *     POST /alert, общий канал ALERT_CHANNEL): строка Type='Alert' считается
- *     доступной, только если бот RoketBot принял сообщение ({\"ok\": true}).
+ *   Alert - TCP-порт + GET /health (живость, БЕЗ токена) + ТЕСТОВОЕ
+ *     СООБЩЕНИЕ (AlertSender.sendTestAlert: POST /alert, при отказе общего
+ *     канала HTTP 5xx - повтор POST /psi на канал ПСИ, которым на стенде
+ *     идут рабочие отправки): строка Type='Alert' считается доступной,
+ *     только если бот RoketBot принял сообщение ({\"ok\": true}); в details
+ *     попадают причина и подсказка оператору (как у рабочих отправок
+ *     P Mail Server), а не обобщённое «не доставлено».
  *
  * РЕЖИМЫ (параметр ID):
  *   без ID  - ПОСЛЕДОВАТЕЛЬНАЯ проверка всех строк ServerList:
@@ -353,13 +357,20 @@ public class ServerCheck extends HttpServlet {
     }
 
     /**
-     * ALERT-СЕРВЕР: TCP-порт, затем ТЕСТОВОЕ СООБЩЕНИЕ AlertSender.sendTestAlert
-     * (POST /alert на общий канал ALERT_CHANNEL). Доступность = сообщение
-     * принято ботом ({"ok": true}), а не просто открытый порт.
+     * ALERT-СЕРВЕР: TCP-порт, GET-проба живости /health (токен не нужен),
+     * затем ТЕСТОВОЕ СООБЩЕНИЕ AlertSender.sendTestAlert (POST /alert,
+     * при отказе общего канала - повтор POST /psi на канал ПСИ, которым
+     * на стенде идут рабочие отправки). Доступность = сообщение принято
+     * ботом ({"ok": true}), а не просто открытый порт; в details попадает
+     * причина и подсказка оператору, а не обобщённое «не доставлено».
      */
     private void checkAlert(HashMap srv) {
         String ip = (String) srv.get("ip");
         String port = (String) srv.get("port");
+        /* Порт alert-сервера по умолчанию 8085 (ALERT_HTTP_PORT RoketBot) */
+        if (port.length() == 0) {
+            port = "8085";
+        }
         String token = "";
         try {
             HashMap row = findServerRow(srv);
@@ -379,32 +390,96 @@ public class ServerCheck extends HttpServlet {
             log(srv, "ОТВЕТ: TCP-соединение установлено, порт " + ip + ":" + port + " открыт");
         } catch (Throwable t) {
             srv.put("check", "fail");
-            srv.put("details", "TCP-порт " + ip + ":" + port + " недоступен: " + t);
+            srv.put("details", "TCP-порт " + ip + ":" + port + " недоступен: " + t
+                    + " — проверьте, что alert-сервер запущен (python alert_server.py "
+                    + "или кнопка «Alert-сервер» в веб-консоли бота) и порт открыт между машинами");
             log(srv, "ОТВЕТ: TCP-порт недоступен: " + t);
+            log(srv, "ПОДСКАЗКА: GET http://" + ip + ":" + port + "/health в браузере — "
+                    + "должен отвечать {\"ok\":true}; если браузер отвечает, а проверка нет — "
+                    + "порт закрыт от сервера Main, но открыт от машины оператора");
             return;
         } finally {
             if (sock != null) {
                 try { sock.close(); } catch (IOException ignored) { }
             }
         }
-        /* 2. Тестовое сообщение (POST /alert через AlertSender):
-           sendTestAlert пишет полный обмен "запрос/ответ" в exchange */
+        /* 2. GET-проба живости (как рабочие отправки P Mail Server, alerts.py:
+           GET /health работает БЕЗ токена — «в браузере сервер виден» даже
+           при неверном X-Alert-Token; любой HTTP-ответ = сервер жив) */
+        probeAlertHttp(srv, ip, port);
+        /* 3. Тестовое сообщение (POST /alert, при отказе — POST /psi через
+           AlertSender): sendTestAlert пишет полный обмен «запрос/ответ»
+           (request/response + request2/response2), причину и подсказку */
         HashMap exchange = new HashMap();
         boolean delivered = AlertSender.sendTestAlert(ip, port, token, exchange);
         Object req = exchange.get("request");
         Object resp = exchange.get("response");
+        Object req2 = exchange.get("request2");
+        Object resp2 = exchange.get("response2");
         if (req != null) {
             log(srv, "ЗАПРОС: " + req);
         }
         if (resp != null) {
             log(srv, "ОТВЕТ: " + resp);
         }
+        if (req2 != null) {
+            log(srv, "ЗАПРОС: [повтор на канал ПСИ] " + req2);
+        }
+        if (resp2 != null) {
+            log(srv, "ОТВЕТ: " + resp2);
+        }
+        Object reason = exchange.get("reason");
+        Object hint = exchange.get("hint");
+        Object channel = exchange.get("channel");
         if (delivered) {
             srv.put("check", "ok");
-            srv.put("details", "TCP-порт открыт; тестовое сообщение отправлено в Rocket.Chat (POST /alert)");
+            boolean viaPsi = "psi".equals(String.valueOf(channel));
+            srv.put("details", "TCP-порт открыт; тестовое сообщение доставлено"
+                    + (viaPsi ? " (" + reason + ")" : " в общий канал (ALERT_CHANNEL)"));
+            if (hint != null) {
+                log(srv, "ПОДСКАЗКА: " + hint);
+            }
         } else {
             srv.put("check", "fail");
-            srv.put("details", "TCP-порт открыт, но тестовое сообщение НЕ доставлено (бот не ответил {\"ok\":true})");
+            srv.put("details", "TCP-порт открыт, но тестовое сообщение НЕ доставлено: "
+                    + (reason == null ? "бот не ответил {\"ok\":true}" : reason)
+                    + (hint == null ? "" : ". " + hint));
+            if (hint != null) {
+                log(srv, "ПОДСКАЗКА: " + hint);
+            }
+        }
+    }
+
+    /**
+     * GET-проба живости alert-сервера: http://IP:Port/health (токен не
+     * нужен — авторизация на POST). ЛЮБОЙ HTTP-ответ означает «бот жив»;
+     * ошибка соединения — мёртв. Пишется в живой лог отдельным шагом:
+     * видно, где именно рвётся цепочка (порт / HTTP / доставка в чат).
+     */
+    private void probeAlertHttp(HashMap srv, String ip, String port) {
+        java.net.HttpURLConnection con = null;
+        log(srv, "ЗАПРОС: HTTP GET http://" + ip + ":" + port + "/health "
+                + "(живость HTTP-сервера бота, токен не нужен; таймаут " + HTTP_TIMEOUT + " мс)");
+        try {
+            java.net.URL url = new java.net.URL("http://" + ip + ":" + port + "/health");
+            con = (java.net.HttpURLConnection) url.openConnection();
+            con.setRequestMethod("GET");
+            con.setConnectTimeout(HTTP_TIMEOUT);
+            con.setReadTimeout(HTTP_TIMEOUT);
+            int code = con.getResponseCode();
+            log(srv, "ОТВЕТ: HTTP " + code + " — HTTP-сервер бота ЖИВ "
+                    + "(дальше проверяется доставка сообщения: токен и канал)");
+        } catch (Throwable t) {
+            /* TCP-порт открыт, но HTTP не отвечает — бот не работает */
+            log(srv, "ОТВЕТ: HTTP не отвечает: " + t
+                    + " — TCP-порт открыт, но это не alert-сервер RoketBot");
+            srv.put("check", "fail");
+            srv.put("details", "TCP-порт открыт, но HTTP /health не отвечает: " + t
+                    + " — возможно, на этом порту не alert-сервер RoketBot");
+        } finally {
+            if (con != null) {
+                con.disconnect();
+            }
         }
     }
 

@@ -783,6 +783,7 @@ html.dark #themeToggle .opt-light { display: inline-flex; }
 .sc-log-line.resp { color: var(--ok); }
 .sc-log-line.head { color: var(--text); font-weight: 600; margin-top: 6px; }
 .sc-log-line.info { color: var(--muted); }
+.sc-log-line.hint { color: var(--muted); font-style: italic; }
 .sc-log-empty { padding: 4px 0; }
 
 /* Кнопка в строке таблицы: состояние «выполняется» */

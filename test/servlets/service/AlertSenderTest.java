@@ -50,17 +50,78 @@ public class AlertSenderTest {
     @Test
     public void testSendTestAlertExchange() {
         // перегрузка с обменом "запрос/ответ" для живого лога servercheck.jsp:
-        // exchange наполняется ключами request/response (testMode)
+        // exchange наполняется ключами request/response (testMode),
+        // теперь и reason/channel - причина и канал доставки
         AlertSender.testMode = true;
         HashMap exchange = new HashMap();
         assertTrue(AlertSender.sendTestAlert("172.16.20.30", "8085", "tok", exchange));
         assertTrue("запрос записан", exchange.get("request").toString()
                 .startsWith("POST http://172.16.20.30:8085/alert"));
         assertTrue("ответ записан", exchange.get("response").toString().startsWith("HTTP 200"));
+        // причина и канал доставки - для details строки таблицы
+        assertNotNull("причина записана", exchange.get("reason"));
+        assertEquals("канал - общий", "alert", exchange.get("channel"));
+        // повтор на канал ПСИ в testMode не выполняется - ключей request2/response2 нет
+        assertNull("повтора на канал ПСИ нет", exchange.get("request2"));
+        assertNull("ответа повтора нет", exchange.get("response2"));
         // токен в обмен не пишется
         assertFalse("токен не попадает в обмен", exchange.get("request").toString().contains("tok"));
         // null-обмен не ломает вызов (обратная совместимость)
         assertTrue(AlertSender.sendTestAlert("172.16.20.30", "8085", ""));
+    }
+
+    @Test
+    public void testNonAsciiTokenBlocked() {
+        // Кириллический токен нельзя передать в HTTP-заголовке X-Alert-Token
+        // (Java отправит его искажённым, бот ответит 401 без объяснений;
+        // httpx в P Mail Server падает с UnicodeEncodeError ещё до отправки).
+        // Запрос не отправляется ВООБЩЕ - сразу причина и подсказка.
+        HashMap exchange = new HashMap();
+        assertFalse("не-ASCII токен -> отправка не выполняется",
+                AlertSender.sendTestAlert("172.16.20.30", "8085", "секрет", exchange));
+        assertTrue("запрос помечен как НЕ отправленный",
+                exchange.get("request").toString().contains("НЕ отправлен"));
+        assertTrue("причина - про не-ASCII токен",
+                exchange.get("reason").toString().contains("не-ASCII"));
+        assertNotNull("есть подсказка оператору", exchange.get("hint"));
+        assertEquals("канал доставки не заполнен", "", exchange.get("channel"));
+        // и без обмена не падает
+        assertFalse(AlertSender.sendTestAlert("172.16.20.30", "8085", "секрет", null));
+        // ASCII-токен проходит проверку и уходит в testMode
+        AlertSender.testMode = true;
+        AlertSender.lastTestRequest = null;
+        assertTrue(AlertSender.sendTestAlert("172.16.20.30", "8085", "change-me-secret", null));
+        assertEquals("Test|172.16.20.30|8085", AlertSender.lastTestRequest);
+    }
+
+    @Test
+    public void testJsonField() {
+        // разбор коротких ответов alert-сервера RoketBot (jsonField):
+        // причина ошибки из {"ok": false, "error": "..."} не теряется
+        assertEquals("ok true", "true",
+                AlertSender.jsonField("{\"ok\": true}", "ok"));
+        assertEquals("ok false", "false",
+                AlertSender.jsonField("{\"ok\":false,\"error\":\"x\"}", "ok"));
+        assertEquals("строковое поле", "неверный X-Alert-Token",
+                AlertSender.jsonField("{\"ok\": false, \"error\": \"неверный X-Alert-Token\"}", "error"));
+        assertEquals("ALERT_CHANNEL не задан", "ALERT_CHANNEL не задан (.env)",
+                AlertSender.jsonField("{\"ok\": false, \"error\": \"ALERT_CHANNEL не задан (.env)\"}", "error"));
+        assertEquals("отсутствующее поле -> пусто", "", AlertSender.jsonField("{\"ok\":true}", "error"));
+        assertEquals("null -> пусто", "", AlertSender.jsonField(null, "ok"));
+        assertEquals("экранированная кавычка", "a\"b",
+                AlertSender.jsonField("{\"error\":\"a\\\"b\"}", "error"));
+        assertEquals("пробелы после двоеточия", "true",
+                AlertSender.jsonField("{\"ok\" :   true }", "ok"));
+    }
+
+    @Test
+    public void testIsAscii() {
+        // токен X-Alert-Token - только ASCII (HTTP-заголовок)
+        assertTrue("null - ASCII", AlertSender.isAscii(null));
+        assertTrue("пустая строка", AlertSender.isAscii(""));
+        assertTrue("латиница/цифры/знаки", AlertSender.isAscii("change-me-secret 123!"));
+        assertFalse("кириллица", AlertSender.isAscii("секрет"));
+        assertFalse("смесь", AlertSender.isAscii("abc\u0430bc"));
     }
 
     @Test

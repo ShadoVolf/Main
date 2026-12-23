@@ -441,6 +441,7 @@
     function logRequest(text) { logLine('req', '>> ' + text); }
     function logResponse(text) { logLine('resp', '<< ' + text); }
     function logInfo(text) { logLine('info', text); }
+    function logHint(text) { logLine('hint', 'ℹ ' + text); }
     function logHead(text) { logLine('head', '—— ' + text + ' ——'); }
 
     var clearBtn2 = document.getElementById('scClearLog');
@@ -459,12 +460,13 @@
         if (tm) { tm.textContent = s.time + ' мс'; }
         if (dt) { dt.textContent = s.details || ''; dt.title = s.details || ''; }
         if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
-        /* строки лога сервера: запрос -> ответ */
+        /* строки лога сервера: запрос -> ответ; подсказка оператору - курсивом */
         if (s.log) {
             for (var j = 0; j < s.log.length; j++) {
                 var line = s.log[j];
                 if (line.indexOf('ЗАПРОС:') === 0) { logRequest(line.substring(8)); }
                 else if (line.indexOf('ОТВЕТ:') === 0) { logResponse(line.substring(7)); }
+                else if (line.indexOf('ПОДСКАЗКА:') === 0) { logHint(line.substring(11)); }
                 else if (line.indexOf('==') === 0) { logHead(line.substring(3)); }
                 else { logInfo(line); }
             }
