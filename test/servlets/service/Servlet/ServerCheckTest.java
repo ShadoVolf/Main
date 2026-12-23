@@ -58,6 +58,11 @@ public class ServerCheckTest {
         srv.put("id", "1");
         m.invoke(check, srv);
         assertEquals("Online=0 -> skip", "skip", srv.get("check"));
+        // в живой лог пишется пояснение
+        java.util.Vector log = (java.util.Vector) srv.get("log");
+        assertNotNull("лог создан", log);
+        assertFalse("лог не пуст", log.isEmpty());
+        assertEquals("первая строка - заголовок проверки", "== Проверка сервера #1 [Mail] ", log.get(0));
 
         srv = new HashMap();
         srv.put("type", "Mail");
@@ -68,6 +73,8 @@ public class ServerCheckTest {
         m.invoke(check, srv);
         assertEquals("пустой IP -> skip", "skip", srv.get("check"));
         assertEquals("пустой IP -> пояснение", "Не задан IP", srv.get("details"));
+        // время проверки заполнено (skip завершается штатно)
+        assertEquals("время = 0 для skip", "0", srv.get("time"));
     }
 
     @Test

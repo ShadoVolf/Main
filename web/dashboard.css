@@ -763,3 +763,27 @@ html.dark #themeToggle .opt-light { display: inline-flex; }
     .dash-modules { grid-template-columns: 1fr; }
     .dash-crumb .sect, .dash-crumb .sep { display: none; }
 }
+
+/* ---------- Живой лог проверки серверов (servercheck.jsp) ---------- */
+
+.sc-log {
+    background: var(--panel-alt, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    word-break: break-word;
+}
+
+.sc-log-line { white-space: pre-wrap; }
+.sc-log-line.req  { color: var(--warn); }
+.sc-log-line.resp { color: var(--ok); }
+.sc-log-line.head { color: var(--text); font-weight: 600; margin-top: 6px; }
+.sc-log-line.info { color: var(--muted); }
+.sc-log-empty { padding: 4px 0; }
+
+/* Кнопка в строке таблицы: состояние «выполняется» */
+.sc-check-btn.is-loading { opacity: 0.6; pointer-events: none; }

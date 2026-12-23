@@ -278,7 +278,7 @@
                             <tr><td class="c-mono">прочие типы</td><td>TCP-порт</td></tr>
                         </tbody>
                     </table>
-                    <p class="c-mut" style="margin:12px 0 0">Строки с Online=0 не проверяются. Кнопка «Проверить все» опрашивает серверы параллельно; недоступный сервер ждёт не дольше 4–6 секунд. При проверке alert-сервера в общий канал Rocket.Chat уходит короткое тестовое сообщение.</p>
+                    <p class="c-mut" style="margin:12px 0 0">Строки с Online=0 не проверяются. «Проверить все» опрашивает серверы ПОСЛЕДОВАТЕЛЬНО — каждый шаг появляется в живом логе по мере выполнения; недоступный сервер ждёт не дольше 4–6 секунд. Кнопка «Проверить» в строке запускает проверку одного сервера. При проверке alert-сервера в общий канал Rocket.Chat уходит короткое тестовое сообщение.</p>
                 </div>
             </div>
 
@@ -300,12 +300,13 @@
                                 <th>Проверка</th>
                                 <th>Время</th>
                                 <th>Детали</th>
+                                <th></th>
                             </tr>
                         </thead>
                         <tbody>
                         <% if (servers.isEmpty()) { %>
                             <tr>
-                                <td colspan="9">
+                                <td colspan="10">
                                     <div class="dash-empty">Таблица ServerList пуста или база недоступна</div>
                                 </td>
                             </tr>
@@ -330,11 +331,26 @@
                                 <td class="sc-status"><span class="status neut">—</span></td>
                                 <td class="sc-time c-mut">—</td>
                                 <td class="sc-details c-mut" title="<%= scEsc(scTypeNote((String) r.get(1))) %>"><%= scEsc(scTypeNote((String) r.get(1))) %></td>
+                                <td><button class="btn btn-ghost btn-sm sc-check-btn" type="button" data-sid="<%= sid %>">Проверить</button></td>
                             </tr>
                         <%   }
                            } %>
                         </tbody>
                     </table>
+                </div>
+            </div>
+
+            <div class="dash-card">
+                <div class="dash-card-head">
+                    <h2>Живой лог проверки</h2>
+                    <span class="dash-card-link" style="cursor:default">
+                        <button class="btn btn-ghost btn-sm" type="button" id="scClearLog">Очистить</button>
+                    </span>
+                </div>
+                <div style="padding:0 20px 16px">
+                    <div id="scLog" class="sc-log mono" aria-live="polite">
+                        <div class="sc-log-empty c-mut">Лог пуст — нажмите «Проверить все» или «Проверить» у отдельного сервера</div>
+                    </div>
                 </div>
             </div>
         </main>
@@ -391,77 +407,182 @@
         return '<span class="status neut">—</span>';
     }
 
-    function runCheck() {
-        var rows = document.querySelectorAll('#scTable tbody tr[data-sid]');
-        var btn = document.getElementById('checkBtn');
-        var summary = document.getElementById('scSummary');
-        if (!rows.length) { return; }
+    /* ===== Живой лог ===== */
 
-        /* Сброс до состояния "проверяется" */
-        for (var i = 0; i < rows.length; i++) {
-            var stCell = rows[i].querySelector('.sc-status');
-            var tmCell = rows[i].querySelector('.sc-time');
-            if (stCell) { stCell.innerHTML = '<span class="status warn">проверка…</span>'; }
-            if (tmCell) { tmCell.textContent = '…'; }
+    var logBox = document.getElementById('scLog');
+    var logCount = 0;
+
+    function logClear() {
+        if (!logBox) { return; }
+        while (logBox.firstChild) { logBox.removeChild(logBox.firstChild); }
+        logCount = 0;
+    }
+
+    function logLine(kind, text) {
+        if (!logBox) { return; }
+        var firstEmpty = logBox.querySelector('.sc-log-empty');
+        if (firstEmpty) { logBox.removeChild(firstEmpty); }
+        /* ограничение: последние 800 строк, старые срезаются */
+        logCount++;
+        var d = new Date();
+        var line = document.createElement('div');
+        line.className = 'sc-log-line ' + (kind || '');
+        line.textContent = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':'
+            + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes() + ':'
+            + (d.getSeconds() < 10 ? '0' : '') + d.getSeconds() + '  ' + text;
+        logBox.appendChild(line);
+        if (logCount > 800) {
+            logBox.removeChild(logBox.firstChild);
+            logCount--;
         }
-        if (btn) {
-            btn.disabled = true;
-            btn.classList.add('is-loading');
-            setText(summary, 'Выполняется проверка…');
+        logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function logRequest(text) { logLine('req', '>> ' + text); }
+    function logResponse(text) { logLine('resp', '<< ' + text); }
+    function logInfo(text) { logLine('info', text); }
+    function logHead(text) { logLine('head', '—— ' + text + ' ——'); }
+
+    var clearBtn2 = document.getElementById('scClearLog');
+    if (clearBtn2) { clearBtn2.addEventListener('click', logClear); }
+
+    /* ===== Обновление строки таблицы по результату ===== */
+
+    function applyResult(s, reqText) {
+        var tr = document.querySelector('#scTable tbody tr[data-sid="' + s.id + '"]');
+        if (!tr) { return; }
+        var st = tr.querySelector('.sc-status');
+        var tm = tr.querySelector('.sc-time');
+        var dt = tr.querySelector('.sc-details');
+        var rb = tr.querySelector('.sc-check-btn');
+        if (st) { st.innerHTML = statusBadge(s.check); }
+        if (tm) { tm.textContent = s.time + ' мс'; }
+        if (dt) { dt.textContent = s.details || ''; dt.title = s.details || ''; }
+        if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
+        /* строки лога сервера: запрос -> ответ */
+        if (reqText) { logRequest(reqText); }
+        if (s.log) {
+            for (var j = 0; j < s.log.length; j++) {
+                var line = s.log[j];
+                if (line.indexOf('ЗАПРОС:') === 0) { logRequest(line.substring(8)); }
+                else if (line.indexOf('ОТВЕТ:') === 0) { logResponse(line.substring(7)); }
+                else if (line.indexOf('==') === 0) { logHead(line.substring(3)); }
+                else { logInfo(line); }
+            }
         }
+    }
+
+    /* ===== Проверка ОДНОГО сервера (кнопка в строке или шаг общего цикла) ===== */
+
+    function checkOne(id, done) {
+        var tr = document.querySelector('#scTable tbody tr[data-sid="' + id + '"]');
+        var stCell = tr ? tr.querySelector('.sc-status') : null;
+        var rb = tr ? tr.querySelector('.sc-check-btn') : null;
+        if (stCell) { stCell.innerHTML = '<span class="status warn">проверка…</span>'; }
+        if (rb) { rb.disabled = true; rb.classList.add('is-loading'); }
 
         var x = new XMLHttpRequest();
-        x.open('GET', 'ServerCheck', true);
+        x.open('GET', 'ServerCheck?ID=' + encodeURIComponent(id), true);
         x.onreadystatechange = function () {
             if (x.readyState !== 4) { return; }
-            if (btn) {
-                btn.disabled = false;
-                btn.classList.remove('is-loading');
-            }
             if (x.status !== 200) {
-                for (var j = 0; j < rows.length; j++) {
-                    var c1 = rows[j].querySelector('.sc-status');
-                    if (c1) { c1.innerHTML = statusBadge('fail'); }
-                }
-                setText(summary, 'Ошибка проверки: HTTP ' + x.status);
+                logResponse('HTTP ' + x.status + ' — проверка сервера #' + id + ' не выполнена (нет прав или ошибка сервера)');
+                if (stCell) { stCell.innerHTML = statusBadge('fail'); }
+                if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
+                if (done) { done('fail'); }
                 return;
             }
             var data;
             try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-            if (!data || !data.servers) {
-                setText(summary, 'Некорректный ответ проверки');
+            if (!data || !data.servers || !data.servers.length) {
+                logResponse('некорректный ответ для сервера #' + id);
+                if (stCell) { stCell.innerHTML = statusBadge('fail'); }
+                if (rb) { rb.disabled = false; rb.classList.remove('is-loading'); }
+                if (done) { done('fail'); }
                 return;
             }
-            var okN = 0, failN = 0, skipN = 0;
-            for (var k = 0; k < data.servers.length; k++) {
-                var s = data.servers[k];
-                var tr = document.querySelector('#scTable tbody tr[data-sid="' + s.id + '"]');
-                if (!tr) { continue; }
-                var st = tr.querySelector('.sc-status');
-                var tm = tr.querySelector('.sc-time');
-                var dt = tr.querySelector('.sc-details');
-                if (st) { st.innerHTML = statusBadge(s.check); }
-                if (tm) { tm.textContent = s.time + ' мс'; }
-                if (dt) { dt.textContent = s.details || ''; dt.title = s.details || ''; }
-                if (s.check === 'ok') { okN++; }
-                else if (s.check === 'fail') { failN++; }
-                else { skipN++; }
-            }
-            var label = 'Всего: ' + data.servers.length + ' · доступно: ' + okN
-                + ' · недоступно: ' + failN + (skipN > 0 ? ' · пропущено: ' + skipN : '');
-            if (data.status === 'dberror') {
-                label += ' (ошибка чтения ServerList: ' + (data.dberror || '') + ')';
-            }
-            setText(summary, label);
+            applyResult(data.servers[0], 'GET ServerCheck?ID=' + id + ' (проверка сервера #' + id + ')');
+            if (done) { done(data.servers[0].check); }
         };
         x.send(null);
     }
 
+    /* ===== Общая проверка: ПОСЛЕДОВАТЕЛЬНО, по одному серверу за раз ===== */
+
+    var busyAll = false;
+
+    function countFromTable() {
+        var rows = document.querySelectorAll('#scTable tbody tr[data-sid]');
+        var ok = 0, fail = 0, skip = 0;
+        for (var i = 0; i < rows.length; i++) {
+            var t = rows[i].querySelector('.sc-status .status');
+            if (!t) { continue; }
+            if (t.classList.contains('ok')) { ok++; }
+            else if (t.classList.contains('bad')) { fail++; }
+            else if (t.classList.contains('warn') && t.textContent !== 'проверка…') { skip++; }
+        }
+        return { total: rows.length, ok: ok, fail: fail, skip: skip };
+    }
+
+    function updateSummary(label) {
+        setText(document.getElementById('scSummary'), label);
+    }
+
+    function runAll() {
+        if (busyAll) { return; }
+        var rows = document.querySelectorAll('#scTable tbody tr[data-sid]');
+        if (!rows.length) { return; }
+        busyAll = true;
+        var btn = document.getElementById('checkBtn');
+        if (btn) { btn.disabled = true; btn.classList.add('is-loading'); }
+        logHead('ОБЩАЯ ПРОВЕРКА: ' + rows.length + ' серверов, выполняется последовательно');
+        updateSummary('Проверка: 0 из ' + rows.length);
+
+        var ids = [];
+        for (var i = 0; i < rows.length; i++) { ids.push(rows[i].getAttribute('data-sid')); }
+
+        var pos = 0;
+        function step() {
+            if (pos >= ids.length) {
+                var c = countFromTable();
+                var label = 'Всего: ' + c.total + ' · доступно: ' + c.ok
+                    + ' · недоступно: ' + c.fail + (c.skip > 0 ? ' · пропущено: ' + c.skip : '');
+                updateSummary(label);
+                logHead('ОБЩАЯ ПРОВЕРКА ЗАВЕРШЕНА: доступно ' + c.ok + ', недоступно ' + c.fail
+                    + (c.skip > 0 ? ', пропущено ' + c.skip : '') + ' из ' + c.total);
+                if (btn) { btn.disabled = false; btn.classList.remove('is-loading'); }
+                busyAll = false;
+                return;
+            }
+            var id = ids[pos];
+            pos++;
+            updateSummary('Проверка: ' + pos + ' из ' + ids.length);
+            checkOne(id, step);
+        }
+        step();
+    }
+
+    /* ===== Кнопка «Проверить все» ===== */
+
     var checkBtn = document.getElementById('checkBtn');
-    if (checkBtn) { checkBtn.addEventListener('click', runCheck); }
+    if (checkBtn) { checkBtn.addEventListener('click', runAll); }
+
+    /* ===== Кнопки «Проверить» в строках ===== */
+
+    var rowBtns = document.querySelectorAll('.sc-check-btn');
+    for (var b = 0; b < rowBtns.length; b++) {
+        rowBtns[b].addEventListener('click', (function (btn) {
+            return function () {
+                if (busyAll || btn.disabled) { return; }
+                var id = btn.getAttribute('data-sid');
+                logHead('ПРОВЕРКА ОДНОГО СЕРВЕРА #' + id);
+                checkOne(id, null);
+            };
+        })(rowBtns[b]));
+    }
 
     /* Автопроверка при открытии страницы */
-    runCheck();
+    runAll();
 })();
 </script>
 </body>

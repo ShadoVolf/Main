@@ -48,6 +48,22 @@ public class AlertSenderTest {
     }
 
     @Test
+    public void testSendTestAlertExchange() {
+        // перегрузка с обменом "запрос/ответ" для живого лога servercheck.jsp:
+        // exchange наполняется ключами request/response (testMode)
+        AlertSender.testMode = true;
+        HashMap exchange = new HashMap();
+        assertTrue(AlertSender.sendTestAlert("172.16.20.30", "8085", "tok", exchange));
+        assertTrue("запрос записан", exchange.get("request").toString()
+                .startsWith("POST http://172.16.20.30:8085/alert"));
+        assertTrue("ответ записан", exchange.get("response").toString().startsWith("HTTP 200"));
+        // токен в обмен не пишется
+        assertFalse("токен не попадает в обмен", exchange.get("request").toString().contains("tok"));
+        // null-обмен не ломает вызов (обратная совместимость)
+        assertTrue(AlertSender.sendTestAlert("172.16.20.30", "8085", ""));
+    }
+
+    @Test
     public void testDisabledSenderIsSilent() {
         // без настроек (БД недоступна, config-файла нет) отправка тихо отключена
         AlertSender.testMode = false;

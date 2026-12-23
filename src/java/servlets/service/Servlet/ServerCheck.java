@@ -6,7 +6,6 @@
 package servlets.service.Servlet;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -15,6 +14,7 @@ import java.sql.Statement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Vector;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
@@ -26,27 +26,34 @@ import servlets.service.GetElementsArray;
 /**
  * Проверка доступности серверов (страница servercheck.jsp).
  *
- * Читает ВСЕ строки ServerList и проверяет каждый сервер по его типу:
- *   Aplication/Mail/Alert/Report/... - TCP-соединение IP:Port
+ * Читает строки ServerList и проверяет каждый сервер по его типу:
+ *   Aplication/Mail/Report/... - TCP-соединение IP:Port
  *     (для серверов приложений дополнительно HTTP GET /Main/ - живой Tomcat);
- *   mySql/MariaDB/MSSql              - JDBC-подключение и тестовый SELECT
- *     (SELECT 1 для MySQL/MariaDB, SELECT 1 для MSSQL);
- *   Mail                             - дополнительно к TCP SMTP-баннеру: доступность
- *     подтверждается TCP-подключением к порту из ServerList.
+ *   mySql/MariaDB/MSSql       - JDBC-подключение и тестовый SELECT 1;
+ *   Alert - TCP-порт + ТЕСТОВОЕ СООБЩЕНИЕ (AlertSender.sendTestAlert,
+ *     POST /alert, общий канал ALERT_CHANNEL): строка Type='Alert' считается
+ *     доступной, только если бот RoketBot принял сообщение ({\"ok\": true}).
  *
- * ALERT-СЕРВЕР: при проверке на него ОТПРАВЛЯЕТСЯ ТЕСТОВОЕ СООБЩЕНИЕ
- * (AlertSender.sendTestAlert - POST /alert, общий канал ALERT_CHANNEL):
- * строка Type='Alert' считается доступной, только если alert-сервер реально
- * принял сообщение и ответил {"ok": true}. Так проверяется не только сетевая
- * доступность порта, но и работоспособность бота RoketBot/Rocket.Chat.
+ * РЕЖИМЫ (параметр ID):
+ *   без ID  - ПОСЛЕДОВАТЕЛЬНАЯ проверка всех строк ServerList:
+ *             страница показывает живой лог по каждому серверу по мере
+ *             выполнения, поэтому параллельные потоки убраны - порядок
+ *             проверок в логе совпадает с порядком запросов страницы;
+ *   ID=N    - проверка ОДНОГО сервера (кнопка «Проверить» в строке):
+ *             та же логика проверок, ответ содержит один элемент.
+ *
+ * ЖИВОЙ ЛОГ: для каждой проверки собирается список шагов "запрос/ответ"
+ * (поле log: массив строк) - какие подключения открывались, какие команды
+ * отправлялись и что ответило удалённое устройство. Токены и пароли в лог
+ * не пишутся.
  *
  * Ответ - JSON (без внешних библиотек, Java 1.7):
  * {"status":"ok","servers":[{"id","type","name","ip","port","online",
- *   "active","check":"ok|fail|skip","time":ms,"details":"..."}]}
+ *   "active","check":"ok|fail|skip","time":ms,"details":"...",
+ *   "log":["...","..."]}]}
  *
  * Доступ: только администраторы (уровень доступа <= 1, как monitor.jsp);
- * при отсутствии прав ответ 403. Проверки выполняются синхронно -
- * ServerList маленький (десятки строк), время ответа ограничено таймаутами.
+ * при отсутствии прав ответ 403.
  */
 public class ServerCheck extends HttpServlet {
 
@@ -68,6 +75,24 @@ public class ServerCheck extends HttpServlet {
             return;
         }
 
+        /* Режим: ID=N - проверка одного сервера (кнопка в строке),
+           иначе - все строки ServerList последовательно */
+        String onlyId = request.getParameter("ID");
+        if (onlyId != null) {
+            onlyId = onlyId.trim();
+            if (onlyId.length() == 0 || onlyId.length() > 10) {
+                onlyId = null;
+            } else {
+                for (int i = 0; i < onlyId.length(); i++) {
+                    char c = onlyId.charAt(i);
+                    if (c < '0' || c > '9') {
+                        onlyId = null;
+                        break;
+                    }
+                }
+            }
+        }
+
         ArrayList servers = new ArrayList();
         String dbError = null;
         try {
@@ -75,7 +100,10 @@ public class ServerCheck extends HttpServlet {
             HashMap usl = new HashMap();
             usl.put("Sort", "ID");
             usl.put("SortWay", "ASC");
-            java.util.Vector rows = t.GetElementsHashMap(usl, null, 0, 0);
+            if (onlyId != null) {
+                usl.put("ID", onlyId);
+            }
+            Vector rows = t.GetElementsHashMap(usl, null, 0, 0);
             for (int i = 0; i < rows.size(); i++) {
                 HashMap row = (HashMap) rows.get(i);
                 HashMap srv = new HashMap();
@@ -88,36 +116,23 @@ public class ServerCheck extends HttpServlet {
                 srv.put("active", nvl(row.get("Active")));
                 servers.add(srv);
             }
+            if (onlyId != null && servers.isEmpty()) {
+                dbError = "Строка ServerList #" + onlyId + " не найдена";
+            }
         } catch (Exception ex) {
             dbError = String.valueOf(ex);
         }
 
-        /* Проверка всех серверов ПАРАЛЛЕЛЬНО (недоступный сервер не должен
-           задерживать ответ страницы на N x timeout) */
-        if (!servers.isEmpty()) {
-            Thread[] workers = new Thread[servers.size()];
-            for (int i = 0; i < servers.size(); i++) {
-                final HashMap srv = (HashMap) servers.get(i);
-                workers[i] = new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            checkServer(srv);
-                        } catch (Throwable t) {
-                            srv.put("check", "fail");
-                            srv.put("details", String.valueOf(t));
-                        }
-                    }
-                }, "server-check-" + srv.get("id"));
-                workers[i].start();
-            }
-            for (int i = 0; i < workers.length; i++) {
-                try {
-                    workers[i].join();
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+        /* ПОСЛЕДОВАТЕЛЬНАЯ проверка: живой лог страницы должен отражать
+           порядок выполнения; ServerList маленький (десятки строк),
+           каждый недоступный сервер ждёт не дольше своих таймаутов */
+        for (int i = 0; i < servers.size(); i++) {
+            HashMap srv = (HashMap) servers.get(i);
+            try {
+                checkServer(srv);
+            } catch (Throwable t) {
+                srv.put("check", "fail");
+                srv.put("details", String.valueOf(t));
             }
         }
 
@@ -126,7 +141,7 @@ public class ServerCheck extends HttpServlet {
         response.setHeader("Cache-Control", "no-cache");
         PrintWriter out = response.getWriter();
         try {
-            StringBuilder sb = new StringBuilder(2048);
+            StringBuilder sb = new StringBuilder(4096);
             sb.append("{\"status\":\"").append(dbError == null ? "ok" : "dberror").append("\"");
             if (dbError != null) {
                 sb.append(",\"dberror\":\"").append(jsonEsc(dbError)).append("\"");
@@ -147,7 +162,17 @@ public class ServerCheck extends HttpServlet {
                         .append(",\"check\":").append(jsonEsc((String) srv.get("check")))
                         .append(",\"time\":").append(String.valueOf(srv.get("time")))
                         .append(",\"details\":").append(jsonEsc((String) srv.get("details")))
-                        .append('}');
+                        .append(",\"log\":[");
+                Vector log = (Vector) srv.get("log");
+                if (log != null) {
+                    for (int j = 0; j < log.size(); j++) {
+                        if (j > 0) {
+                            sb.append(',');
+                        }
+                        sb.append(jsonEsc((String) log.get(j)));
+                    }
+                }
+                sb.append("]}");
             }
             sb.append("]}");
             out.print(sb.toString());
@@ -156,9 +181,20 @@ public class ServerCheck extends HttpServlet {
         }
     }
 
+    /** Добавление строки в лог проверки сервера. */
+    private void log(HashMap srv, String line) {
+        Vector log = (Vector) srv.get("log");
+        if (log == null) {
+            log = new Vector();
+            srv.put("log", log);
+        }
+        log.addElement(line);
+    }
+
     /**
      * Проверка одного сервера по типу из ServerList.
-     * Результат пишется в поля check (ok/fail/skip), time (мс), details.
+     * Результат пишется в поля check (ok/fail/skip), time (мс), details,
+     * log (Vector строк "запрос/ответ").
      */
     private void checkServer(HashMap srv) {
         String type = (String) srv.get("type");
@@ -167,15 +203,18 @@ public class ServerCheck extends HttpServlet {
         String online = (String) srv.get("online");
         srv.put("time", "0");
         srv.put("details", "");
+        log(srv, "== Проверка сервера #" + srv.get("id") + " [" + type + "] " + nvl(srv.get("name")));
         /* Offline-серверы (Online='0') не проверяются */
         if ("0".equals(online)) {
             srv.put("check", "skip");
             srv.put("details", "Online=0 - не проверяется");
+            log(srv, "ЗАПРОС: строка ServerList Online=0 - проверка не выполняется");
             return;
         }
         if (ip.length() == 0) {
             srv.put("check", "skip");
             srv.put("details", "Не задан IP");
+            log(srv, "ЗАПРОС: строка ServerList без IP - проверка не выполняется");
             return;
         }
         long t0 = System.currentTimeMillis();
@@ -195,8 +234,10 @@ public class ServerCheck extends HttpServlet {
         } catch (Throwable t) {
             srv.put("check", "fail");
             srv.put("details", String.valueOf(t));
+            log(srv, "ОТВЕТ: ошибка проверки: " + t);
         }
         srv.put("time", String.valueOf(System.currentTimeMillis() - t0));
+        log(srv, "== Готово за " + srv.get("time") + " мс: " + srv.get("check"));
     }
 
     /** TCP-подключение к IP:Port (Aplication/Mail/Report/прочие типы). */
@@ -206,14 +247,17 @@ public class ServerCheck extends HttpServlet {
         if (port.length() == 0) {
             srv.put("check", "skip");
             srv.put("details", "Не задан Port");
+            log(srv, "ЗАПРОС: строка ServerList без Port - проверка не выполняется");
             return;
         }
+        log(srv, "ЗАПРОС: TCP connect " + ip + ":" + port + " (таймаут " + TCP_TIMEOUT + " мс)");
         Socket sock = null;
         try {
             sock = new Socket();
             sock.connect(new InetSocketAddress(ip, Integer.parseInt(port)), TCP_TIMEOUT);
             srv.put("check", "ok");
             srv.put("details", "TCP-порт " + ip + ":" + port + " открыт");
+            log(srv, "ОТВЕТ: TCP-соединение установлено, порт " + ip + ":" + port + " открыт");
         } finally {
             if (sock != null) {
                 try { sock.close(); } catch (IOException ignored) { }
@@ -234,6 +278,7 @@ public class ServerCheck extends HttpServlet {
         String ip = (String) srv.get("ip");
         String port = (String) srv.get("port");
         java.net.HttpURLConnection con = null;
+        log(srv, "ЗАПРОС: HTTP GET http://" + ip + ":" + port + CONTEXT_PATH + " (таймаут " + HTTP_TIMEOUT + " мс)");
         try {
             java.net.URL url = new java.net.URL("http://" + ip + ":" + port + CONTEXT_PATH);
             con = (java.net.HttpURLConnection) url.openConnection();
@@ -243,10 +288,13 @@ public class ServerCheck extends HttpServlet {
             int code = con.getResponseCode();
             srv.put("check", "ok");
             srv.put("details", srv.get("details") + "; HTTP /Main/ ответил " + code);
+            log(srv, "ОТВЕТ: HTTP " + code + " "
+                    + (code >= 200 && code < 400 ? "приложение отвечает (редирект на вход - норма)" : con.getResponseMessage()));
         } catch (Throwable t) {
             /* TCP-порт открыт, но приложение не отвечает - считаем ошибкой */
             srv.put("check", "fail");
             srv.put("details", "TCP-порт открыт, но HTTP /Main/ недоступен: " + t);
+            log(srv, "ОТВЕТ: HTTP-запрос не выполнен: " + t);
         } finally {
             if (con != null) {
                 con.disconnect();
@@ -257,6 +305,7 @@ public class ServerCheck extends HttpServlet {
     /**
      * Сервер БД (mySql/MariaDB/MSSql): JDBC-подключение через Server_Options
      * (логин/пароль/база из строки ServerList) и тестовый SELECT 1.
+     * Пароль в лог не пишется.
      */
     private void checkDatabase(HashMap srv, String typeLow) {
         String ip = (String) srv.get("ip");
@@ -278,16 +327,22 @@ public class ServerCheck extends HttpServlet {
             if (url == null) {
                 srv.put("check", "fail");
                 srv.put("details", "Неизвестный тип сервера БД: " + type);
+                log(srv, "ОТВЕТ: неизвестный тип сервера БД: " + type);
                 return;
             }
+            log(srv, "ЗАПРОС: JDBC connect " + url + " (пользователь " + opt.getUser()
+                    + ", таймаут " + TCP_TIMEOUT + " мс)");
             base = java.sql.DriverManager.getConnection(url, props);
             st = base.createStatement();
+            log(srv, "ЗАПРОС: SQL executeQuery(\"SELECT 1\")");
             rs = st.executeQuery("SELECT 1");
             srv.put("check", "ok");
             srv.put("details", "SQL-подключение " + ip + ":" + port + " выполнено, SELECT 1 OK");
+            log(srv, "ОТВЕТ: подключение установлено, SELECT 1 выполнен");
         } catch (Throwable t) {
             srv.put("check", "fail");
             srv.put("details", "SQL-подключение " + ip + ":" + port + ": " + t);
+            log(srv, "ОТВЕТ: ошибка SQL-подключения: " + t);
         } finally {
             try { if (rs != null) rs.close(); } catch (Exception ignored) { }
             try { if (st != null) st.close(); } catch (Exception ignored) { }
@@ -314,21 +369,34 @@ public class ServerCheck extends HttpServlet {
             /* Login недоступен - проверяем без токена */
         }
         /* 1. TCP-порт alert-сервера */
+        log(srv, "ЗАПРОС: TCP connect " + ip + ":" + port + " (таймаут " + TCP_TIMEOUT + " мс)");
         Socket sock = null;
         try {
             sock = new Socket();
             sock.connect(new InetSocketAddress(ip, Integer.parseInt(port)), TCP_TIMEOUT);
+            log(srv, "ОТВЕТ: TCP-соединение установлено, порт " + ip + ":" + port + " открыт");
         } catch (Throwable t) {
             srv.put("check", "fail");
             srv.put("details", "TCP-порт " + ip + ":" + port + " недоступен: " + t);
+            log(srv, "ОТВЕТ: TCP-порт недоступен: " + t);
             return;
         } finally {
             if (sock != null) {
                 try { sock.close(); } catch (IOException ignored) { }
             }
         }
-        /* 2. Тестовое сообщение (POST /alert через AlertSender) */
-        boolean delivered = AlertSender.sendTestAlert(ip, port, token);
+        /* 2. Тестовое сообщение (POST /alert через AlertSender):
+           sendTestAlert пишет полный обмен "запрос/ответ" в exchange */
+        HashMap exchange = new HashMap();
+        boolean delivered = AlertSender.sendTestAlert(ip, port, token, exchange);
+        Object req = exchange.get("request");
+        Object resp = exchange.get("response");
+        if (req != null) {
+            log(srv, "ЗАПРОС: " + req);
+        }
+        if (resp != null) {
+            log(srv, "ОТВЕТ: " + resp);
+        }
         if (delivered) {
             srv.put("check", "ok");
             srv.put("details", "TCP-порт открыт; тестовое сообщение отправлено в Rocket.Chat (POST /alert)");
@@ -343,7 +411,7 @@ public class ServerCheck extends HttpServlet {
         GetElementsArray t = new GetElementsArray("mySql", "ServerList");
         HashMap usl = new HashMap();
         usl.put("ID", (String) srv.get("id"));
-        java.util.Vector rows = t.GetElementsHashMap(usl, null, 0, 0);
+        Vector rows = t.GetElementsHashMap(usl, null, 0, 0);
         if (rows.isEmpty()) {
             throw new IllegalStateException("Строка ServerList #" + srv.get("id") + " не найдена");
         }
@@ -400,6 +468,6 @@ public class ServerCheck extends HttpServlet {
 
     @Override
     public String getServletInfo() {
-        return "Проверка доступности серверов из ServerList (TCP, SQL, тестовое сообщение на Alert)";
+        return "Проверка доступности серверов из ServerList (TCP, SQL, тестовое сообщение на Alert) с живым логом";
     }
 }

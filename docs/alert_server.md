@@ -83,6 +83,7 @@ X-Alert-Token: <Login из ServerList>   (если не пуст)
 
 * `testPsiEventInTestMode` — testMode подменяет отправку и фиксирует событие;
 * `testSendTestAlertInTestMode` — тестовое сообщение: непустой host → true, фиксация `Test|IP|Port`;
+* `testSendTestAlertExchange` — обмен для живого лога: ключи request/response заполнены, токен в обмен не пишется, null-обмен не ломает вызов;
 * `testDisabledSenderIsSilent` — без настроек отправка тихо отключена;
 * `testJsonEscaping` — экранирование JSON (`"`, `\`, `\n`, null).
 
@@ -104,6 +105,14 @@ POST `/alert` (ОБЩИЙ канал `ALERT_CHANNEL`, не ПСИ), JSON
 * отправка синхронная: страница ждёт ответ бота (не дольше 6 с);
 * сервер считается доступным, только если бот ответил `{"ok": true}` —
   открытого TCP-порта недостаточно.
+
+Обмен «запрос/ответ» для ЖИВОГО ЛОГА страницы: перегрузка
+`sendTestAlert(host, port, token, exchange)` при `exchange != null` кладёт
+в HashMap ключи `request` (`POST http://IP:Port/alert` + тело JSON) и
+`response` (`HTTP <код> <тело ответа>` либо текст исключения) — страницы
+выводит их в живой лог проверки. При HTTP >= 400 тело ошибки читается с
+`getErrorStream()` — в лог попадает причина сбоя бота (например
+`{"error":"bad token"}`), а не пустая строка. Токен в обмен НЕ пишется.
 
 ## 7. Ограничения
 

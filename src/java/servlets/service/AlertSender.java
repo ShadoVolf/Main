@@ -119,8 +119,27 @@ public class AlertSender {
      * @return true - alert-сервер принял сообщение и ответил {"ok": true}
      */
     public static boolean sendTestAlert(String host, String port, String token) {
+        return sendTestAlert(host, port, token, null);
+    }
+
+    /**
+     * То же с записью обмена "запрос/ответ" для ЖИВОГО ЛОГА страницы проверки
+     * (servercheck.jsp): exchange != null - в HashMap кладутся ключи
+     * "request" ("POST http://IP:Port/alert" + тело JSON) и "response"
+     * ("HTTP <код> <тело ответа>" либо текст исключения).
+     * Токен в обмен НЕ пишется (секретное значение).
+     *
+     * @param exchange приёмник обмена (HashMap) или null - обмен не нужен
+     * @return true - alert-сервер принял сообщение и ответил {"ok": true}
+     */
+    public static boolean sendTestAlert(String host, String port, String token, HashMap exchange) {
         if (testMode) {
             lastTestRequest = "Test|" + host + "|" + port;
+            if (exchange != null) {
+                exchange.put("request", "POST http://" + host + ":" + port + ALERT_PATH
+                        + "  {\"level\":\"info\",\"source\":\"Тест доступности сервера Main\",...} (testMode)");
+                exchange.put("response", "HTTP 200 {\"ok\":true} (testMode)");
+            }
             return host != null && host.trim().length() > 0;
         }
         if (host == null || host.trim().length() == 0) {
@@ -130,7 +149,7 @@ public class AlertSender {
         return post("info", "Тест доступности сервера Main",
                 "Проверка связи с alert-сервером " + host + ":" + p
                 + " со страницы контроля серверов: сообщение доставлено, канал Rocket.Chat работает",
-                "test", host.trim(), p, (token == null ? "" : token.trim()), ALERT_PATH);
+                "test", host.trim(), p, (token == null ? "" : token.trim()), ALERT_PATH, exchange);
     }
 
     /**
@@ -141,7 +160,7 @@ public class AlertSender {
      */
     private static boolean postPsi(String level, String source, String text) {
         synchronized (SEND_LOCK) {
-            return post(level, source, text, "psi", host, port, token, PSI_PATH);
+            return post(level, source, text, "psi", host, port, token, PSI_PATH, null);
         }
     }
 
@@ -156,6 +175,20 @@ public class AlertSender {
      */
     private static boolean post(String level, String source, String text, String type,
             String host, String port, String token, String path) {
+        return post(level, source, text, type, host, port, token, path, null);
+    }
+
+    /**
+     * То же с записью обмена "запрос/ответ" (exchange != null) для живого
+     * лога страницы проверки. При HTTP >= 400 тело ошибки читается с
+     * getErrorStream() - в лог попадает причина сбоя бота (например
+     * {"error":"bad token"}), а не пустая строка.
+     *
+     * @param exchange приёмник обмена (HashMap) или null
+     * @return true - alert-сервер ответил {"ok": true}
+     */
+    private static boolean post(String level, String source, String text, String type,
+            String host, String port, String token, String path, HashMap exchange) {
         HttpURLConnection con = null;
         try {
             StringBuilder body = new StringBuilder(256);
@@ -166,6 +199,9 @@ public class AlertSender {
                     .append("\"type\":\"").append(jsonEsc(type)).append("\"")
                     .append("}");
             URL url = new URL("http://" + host + ":" + port + path);
+            if (exchange != null) {
+                exchange.put("request", "POST http://" + host + ":" + port + path + "  " + body);
+            }
             con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("POST");
             con.setConnectTimeout(5000);
@@ -181,7 +217,17 @@ public class AlertSender {
             w.flush();
             w.close();
             int code = con.getResponseCode();
-            String resp = readAll(con.getInputStream());
+            /* При ошибке сервера тело ответа идёт в errorStream - читаем его */
+            String resp;
+            if (code >= 400) {
+                InputStream err = con.getErrorStream();
+                resp = err == null ? "" : readAll(err);
+            } else {
+                resp = readAll(con.getInputStream());
+            }
+            if (exchange != null) {
+                exchange.put("response", "HTTP " + code + (resp.length() > 0 ? " " + resp : " (пустой ответ)"));
+            }
             boolean ok = code == 200 && resp.contains("\"ok\"") && resp.contains("true");
             if (!ok) {
                 System.err.println("AlertSender: сообщение (" + type + ") не доставлено в Rocket.Chat ("
@@ -190,6 +236,9 @@ public class AlertSender {
             return ok;
         } catch (Throwable t) {
             // alert-сервер недоступен - не влияет на основную обработку
+            if (exchange != null) {
+                exchange.put("response", "ОШИБКА: " + t);
+            }
             System.err.println("AlertSender: ошибка доставки сообщения (" + type + ") в Rocket.Chat: " + t);
             return false;
         } finally {
