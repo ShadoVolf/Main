@@ -56,6 +56,14 @@ public class Log_Servlet extends HttpServlet {
                         else {
                             t="False";
                         }
+                        // Дублирование сообщения установки в Rocket.Chat
+                        // (канал ПСИ, alert-сервер RoketBot): асинхронно, сбой
+                        // доставки не влияет на запись журнала/почту. Именно
+                        // через этот сервлет клиент JavaSync шлёт РАБОЧИЕ
+                        // события (запуск/остановка, температура, Run Finished,
+                        // предупреждения) - StateEvent для Start/Stop
+                        // используется только частью клиентов.
+                        servlets.service.AlertSender.sendLogMessage(echo);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);

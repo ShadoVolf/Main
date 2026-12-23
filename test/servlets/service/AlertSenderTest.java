@@ -150,4 +150,114 @@ public class AlertSenderTest {
         assertEquals("перевод строки", "a\\nb", m.invoke(null, "a\nb").toString());
         assertEquals("null -> пусто", "", m.invoke(null, (Object) null).toString());
     }
+
+    @Test
+    public void testTranslateStatuses() {
+        // английские статусы клиента -> тексты для оператора в Rocket.Chat
+        assertEquals("Run Finished", "Установка завершила работу",
+                AlertSender.translateStatuses("Run Finished"));
+        assertEquals("Run Stopped by Operator", "Установка остановлена оператором",
+                AlertSender.translateStatuses("Run Stopped by Operator"));
+        assertEquals("Run Stopped", "Установка остановлена",
+                AlertSender.translateStatuses("Run Stopped"));
+        assertEquals("статус внутри сообщения", "W2200: Установка завершила работу, программа 12",
+                AlertSender.translateStatuses("W2200: Run Finished, программа 12"));
+        // более длинный статус имеет приоритет: "run stopped by operator"
+        // не должен испортиться заменой "run stopped"
+        assertEquals("длинный статус целиком", "Установка остановлена оператором",
+                AlertSender.translateStatuses("Run Stopped by Operator"));
+        // русский текст не трогаем
+        assertEquals("русский без изменений", "Установка запущена",
+                AlertSender.translateStatuses("Установка запущена"));
+        assertEquals("пусто -> пусто", "", AlertSender.translateStatuses(""));
+    }
+
+    @Test
+    public void testSerialFrom() {
+        // серийный номер установки из FROM (клиент шлёт Serial@домен)
+        assertEquals("1234", AlertSender.serialFrom("1234@npk2.morion"));
+        assertEquals("76648", AlertSender.serialFrom("76648@npk2.morion"));
+        assertEquals("без домена", "1234", AlertSender.serialFrom("1234"));
+        assertEquals("null -> пусто", "", AlertSender.serialFrom(null));
+        assertEquals("пусто -> пусто", "", AlertSender.serialFrom(""));
+        assertEquals("только домен -> пусто", "", AlertSender.serialFrom("@npk2.morion"));
+        // ящики сервера/приложений серийником не являются
+        assertEquals("main_log - не серийник", "", AlertSender.serialFrom("main_log@npk2.morion"));
+        assertEquals("app_error - не серийник", "", AlertSender.serialFrom("app_error@npk2.morion"));
+        assertEquals("app@ - не серийник", "", AlertSender.serialFrom("app@npk2.morion"));
+    }
+
+    @Test
+    public void testSendLogMessageInTestMode() {
+        // дублирование записи Log_Servlet/ErrorLog_Servlet в канал ПСИ:
+        // уровень по категории (ошибка/предупреждение/инфо), источник -
+        // установка с серийником из FROM, статусы переведены
+        AlertSender.testMode = true;
+        AlertSender.lastTestRequest = null;
+
+        // ошибка установки (ErrorLog_Servlet проставляет LogType="ErrorLog"
+        // до дублирования -> уровень error)
+        HashMap err = new HashMap();
+        err.put("ID", "8");
+        err.put("IP", "172.16.20.30");
+        err.put("Message", "Не удачная отправка Run file установка № 1234 файл Current1.mdb");
+        err.put("LogType", "ErrorLog");
+        err.put("FROM", "1234@npk2.morion");
+        AlertSender.sendLogMessage(err);
+        String req = AlertSender.lastTestRequest.toString();
+        assertTrue("уровень error: " + req, req.startsWith("error|"));
+        assertTrue("источник с серийником: " + req, req.contains("Установка 1234"));
+        assertTrue("текст сохранён: " + req, req.contains("Не удачная отправка"));
+
+        // предупреждение по тексту (warning)
+        HashMap warn = new HashMap();
+        warn.put("ID", "8");
+        warn.put("Message", "Внимание: температура камеры выше уставки");
+        warn.put("FROM", "1234@npk2.morion");
+        AlertSender.sendLogMessage(warn);
+        req = AlertSender.lastTestRequest.toString();
+        assertTrue("уровень warning: " + req, req.startsWith("warning|"));
+
+        // обычный лог (Sync_LOG без слов-предупреждений -> info) + перевод статуса
+        HashMap logm = new HashMap();
+        logm.put("ID", "8");
+        logm.put("Message", "Запуск программы синхронизации ID 8 Серийный номер установки 1234 Run Started");
+        logm.put("LogType", "Sync_LOG");
+        logm.put("FROM", "1234@npk2.morion");
+        AlertSender.sendLogMessage(logm);
+        req = AlertSender.lastTestRequest.toString();
+        assertTrue("уровень info: " + req, req.startsWith("info|"));
+        assertTrue("статус переведён: " + req, req.contains("Установка запущена"));
+
+        // сообщение сервера (FROM = ящик сервера) - источник "Сервер Main"
+        HashMap srv = new HashMap();
+        srv.put("ID", "8");
+        srv.put("Message", "Ошибка записи Лога Ошибок в БД LogERROR");
+        srv.put("FROM", "main@npk2.morion");
+        srv.put("LogType", "ErrorLog");
+        AlertSender.sendLogMessage(srv);
+        req = AlertSender.lastTestRequest.toString();
+        assertTrue("источник - сервер: " + req, req.contains("Сервер Main"));
+
+        // пустое сообщение не отправляется
+        AlertSender.lastTestRequest = null;
+        HashMap empty = new HashMap();
+        empty.put("FROM", "1234@npk2.morion");
+        AlertSender.sendLogMessage(empty);
+        assertNull("пустое сообщение не отправляется", AlertSender.lastTestRequest);
+
+        // null-HashMap не падает
+        AlertSender.sendLogMessage(null);
+    }
+
+    @Test
+    public void testSendInstallationMessageInTestMode() {
+        // общий асинхронный метод для событий установок (W2200 и др.)
+        AlertSender.testMode = true;
+        AlertSender.lastTestRequest = null;
+        AlertSender.sendInstallationMessage("error", "W2200 (серийный 76648)",
+                "Ошибка температуры (камера 1)");
+        assertEquals("error|W2200 (серийный 76648)|Ошибка температуры (камера 1)",
+                AlertSender.lastTestRequest);
+    }
 }

@@ -22,22 +22,56 @@ Alert-сервер — [ShadoVolf/RoketBot](https://github.com/ShadoVolf/RoketBo
 
 ## 2. Цепочка события
 
-1. Клиент JavaSync_New при запуске/остановке программы установки отправляет
-   на сервер Main событие (сервлет `Programs`, команда `StateEvent`):
-   `Event=Start|Stop`, `Message`, `DateTime`, `Serial`, `IP`, `ID`.
-2. `InstallationStateLog.receive` записывает строку в `installation_state_log`
-   (таблица создаётся автоматически при отсутствии) и асинхронно вызывает
-   `AlertSender.sendPsiEvent(...)`.
-3. `AlertSender` отправляет HTTP POST `/psi` JSON
-   `{"level","source","text","type":"psi"}` на alert-сервер RoketBot; бот
-   кладёт сообщение в **отдельный канал ПСИ** (`PSI_CHANNEL`, не общий
-   `ALERT_CHANNEL`).
-4. Уровень: `Stop` → `warning` (установка завершила работу — внимание),
-   `Start` → `info`.
+**А. События StateEvent (Start/Stop):** клиент JavaSync_New при
+запуске/остановке программы установки отправляет на сервер Main событие
+(сервлет `Programs`, команда `StateEvent`): `Event=Start|Stop`, `Message`,
+`DateTime`, `Serial`, `IP`, `ID`. `InstallationStateLog.receive` записывает
+строку в `installation_state_log` (таблица создаётся автоматически при
+отсутствии) и асинхронно вызывает `AlertSender.sendPsiEvent(...)`.
+Уровень: `Stop` → `warning`, `Start` → `info`.
 
-Отправка **асинхронная** (поток-демон `psi-alert-sender`): приём события
-установки не ждёт сетевого запроса и не падает, если alert-сервер недоступен —
-сбой доставки пишется только в консоль/журнал ошибок.
+**Б. Сообщения установок (основной поток).** Рабочие сообщения клиентов —
+запуск/остановка синхронизации, ошибки отправки файлов, температурные
+предупреждения и аварии, `Run Finished` / `Run Stopped by Operator` —
+клиент JavaSync_New шлёт НЕ через StateEvent, а через `Log_Servlet`
+(`utyl.SendLOG`) и `ErrorLog_Servlet` (`utyl.SendError`); по этим же
+записям идёт почта (ящики `app_*`). Теперь эти записи дублируются
+и в Rocket.Chat: оба сервлета после записи журнала/почты вызывают
+`AlertSender.sendLogMessage(echo)`:
+
+- источник — `Установка <серийный> (ID <n>)`, серийный из `FROM`
+  (клиент шлёт `Serial@домен`); сообщения самого сервера — `Сервер Main`;
+- уровень — по категории записи (`MailBoxes.category`, той же, что
+  сортирует почту): `LogType=ErrorLog` → `error`, текст с
+  «предупрежд/warning/Внимание» → `warning`, остальное → `info`;
+- английские статусы переводятся для оператора: `Run Finished` →
+  «Установка завершила работу», `Run Stopped by Operator` → «Установка
+  остановлена оператором», `Run Started` → «Установка запущена», …
+  (полный список — `AlertSender.STATUS_RU`).
+
+**В. Состояние камер W2200.** Цикл ScreenShotSync клиента каждые
+`ScreenShotIntervalMin` минут присылает статусы камер (`Status` RUN/STOP,
+`Alarm` OK/WARNING/ERROR, уставка/факт температуры) на сервлет
+`UploadScreenShot` → `W2200Status`. При записи строки `w2200_status`
+сервер сравнивает статус камеры с последней записью (кэш, при старте
+заполняется из БД — иначе каждое первое состояние выглядело бы событием):
+
+- смена STOP→RUN → «Установка запущена (камера N, было stop)», `info`;
+- смена RUN→STOP → «Установка остановлена (камера N, было run)», `warning`;
+- `Alarm=WARNING` → «Предупреждение температуры (камера N, уставка …,
+  факт …)», `warning`; `Alarm=ERROR` → «Ошибка температуры …», `error`.
+
+Все события одной отправки объединяются в одно сообщение
+(`; ` между камерами), источник — `W2200 (серийный N)`.
+
+**Доставка (общая):** `AlertSender` отправляет HTTP POST `/psi` JSON
+`{"level","source","text","type":"psi"}` на alert-сервер RoketBot; бот
+кладёт сообщение в **отдельный канал ПСИ** (`PSI_CHANNEL`, не общий
+`ALERT_CHANNEL`).
+
+Отправка **асинхронная** (поток-демон): приём события установки не ждёт
+сетевого запроса и не падает, если alert-сервер недоступен — сбой доставки
+пишется только в консоль/журнал ошибок.
 
 ## 3. Настройки: ServerList, Type='Alert'
 
@@ -71,8 +105,15 @@ Host: <IP>:<Port>
 Content-Type: application/json; charset=utf-8
 X-Alert-Token: <Login из ServerList>   (если не пуст)
 
-{"level":"info|warning","source":"ПСИ 1234","text":"Start: Программа 100 (172.16.20.5): ...","type":"psi"}
+{"level":"info|warning|error|critical","source":"Установка 1234 (ID 8)","text":"Установка запущена ...","type":"psi"}
 ```
+
+Уровни (алиасы ru/en — `_LEVEL_ALIASES` в `alert_server.py`): `info`
+(ℹ️ ИНФО), `warning` (⚠️ ВНИМАНИЕ), `error` (❌ ОШИБКА), `critical`
+(🚨 АВАРИЯ). Ветка RoketBot до фикса 2026-12-23 не знала алиас `warning`
+(только `warn`/`внимание`) — все предупреждения Main/P Mail Server
+превращались в ℹ️ ИНФО; при обновлении бота нужен коммит с добавлением
+`"warning": "warning"` и `"info": "info"`.
 
 Ответ: `200 {"ok": true}`. Иначе событие считается не доставленным (запись
 в консоль ошибок, повторной отправки нет — событие уже записано в журнал).

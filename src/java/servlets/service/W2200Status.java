@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Vector;
 import servlets.Options.NPK2ServerConstants;
 
 /**
@@ -52,6 +53,19 @@ public class W2200Status {
     public static final int MAX_CHAMBERS = 2;
 
     /**
+     * Кэш последних статусов камер для детекта СМЕНЫ статуса:
+     * ключ "Program_ID|Camera" -> статус RUN/STOP последней записи.
+     * Заполняется из w2200_status при первом запросе после старта сервера,
+     * дальше обновляется каждой записью. Смена статуса STOP->RUN /
+     * RUN->STOP и аварийные сигналы камер (Alarm WARNING/ERROR)
+     * дублируются в Rocket.Chat (канал ПСИ, alert-сервер RoketBot).
+     */
+    private static final java.util.Map<String, String> LAST_STATUS
+            = new java.util.concurrent.ConcurrentHashMap<String, String>();
+    /** Кэш заполнен из БД (сброс при перезапуске сервера не критичен). */
+    private static volatile boolean statusCacheLoaded = false;
+
+    /**
      * Обработка одного запроса клиента. Различает состояние и скриншот
      * по наличию ключа ScreenShot (byte[]).
      *
@@ -93,8 +107,13 @@ public class W2200Status {
         ArrayList chambers = (ArrayList) chambersObj;
         String id = nvl(data.get("ID"));
         String ip = nvl(data.get("IP"));
+        String serial = nvl(data.get("Serial"));
         String dateTime = nvl(data.get("DateTime"));
         String serverTime = Utils.ServerDate.get();
+        // Одна отправка клиента = одно alert-сообщение об установке, даже
+        // если камер две: сообщения камер объединяются
+        StringBuilder alertText = new StringBuilder();
+        String alertLevel = null;
         int stored = 0;
         for (int i = 0; i < chambers.size(); i++) {
             Object row = chambers.get(i);
@@ -114,6 +133,8 @@ public class W2200Status {
             if (camNo < 1 || camNo > MAX_CHAMBERS) {
                 continue;
             }
+            String status = nvl(ch.get("Status")).toUpperCase();
+            String alarm = nvl(ch.get("Alarm")).toUpperCase();
             try {
                 HashMap sav = new HashMap();
                 sav.put("Program_ID", id);
@@ -133,14 +154,135 @@ public class W2200Status {
                 SaveIntoBase t = new SaveIntoBase("mySql", TABLE_STATUS);
                 t.insert(sav);
                 stored++;
+                // Детект событий для alert (смена статуса камеры / авария):
+                // сравнение с последней записью той же камеры (кэш)
+                String chamberAlert = detectChamberEvent(id, camNo, status, alarm,
+                        nvl(ch.get("SetTemp")), nvl(ch.get("ActualTemp")));
+                if (chamberAlert.length() > 0) {
+                    if (alertText.length() > 0) {
+                        alertText.append("; ");
+                    }
+                    alertText.append(chamberAlert);
+                }
+                // уровень всего сообщения: ошибка > предупреждение > инфо
+                if ("ERROR".equals(alarm)) {
+                    alertLevel = "error";
+                } else if (alertLevel == null || (!"error".equals(alertLevel)
+                        && ("WARNING".equals(alarm) || "STOP".equals(status)))) {
+                    alertLevel = "WARNING".equals(alarm) ? "warning"
+                            : ("STOP".equals(status) ? "warning" : alertLevel);
+                }
             } catch (Throwable t) {
                 // одна камера не записалась - остальные пишем дальше
                 LogError log = new LogError();
                 log.ErrorLog("W2200: не записана строка состояния камеры " + nvl(ch.get("Camera")) + ": " + t);
             }
         }
+        // Смена статуса или авария камеры -> асинхронное сообщение в канал
+        // ПСИ Rocket.Chat (alert-сервер RoketBot): сбой доставки не влияет
+        // на запись w2200_status
+        if (alertText.length() > 0 && alertLevel != null) {
+            String source = "W2200 " + (serial.length() > 0 ? "(серийный " + serial + ")"
+                    : (id.length() > 0 ? "(ID " + id + ")" : ""));
+            AlertSender.sendInstallationMessage(alertLevel, source,
+                    alertText.toString() + (ip.length() > 0 ? " (IP " + ip + ")" : ""));
+        }
         return stored;
     }
+
+    /**
+     * События одной камеры для alert-сообщения: смена статуса STOP->RUN
+     * («Установка запущена») / RUN->STOP («Установка остановлена») и
+     * аварийные сигналы (Alarm WARNING/ERROR - температура).
+     * Сравнение с последней записью камеры в кэше; при первом старте
+     * сервера кэш подгружается из w2200_status (без alert о прошлом).
+     *
+     * @return текст события ("" - ничего интересного: статус не менялся,
+     *         Alarm OK/пусто)
+     */
+    private String detectChamberEvent(String id, int camNo, String status, String alarm,
+            String setTemp, String actualTemp) {
+        String key = id + "|" + camNo;
+        String last = LAST_STATUS.get(key);
+        if (last == null) {
+            loadStatusCache();
+            last = LAST_STATUS.get(key);
+        }
+        LAST_STATUS.put(key, status);
+        StringBuilder ev = new StringBuilder();
+        if (last != null && !last.equals(status)) {
+            if ("RUN".equals(status)) {
+                ev.append("Установка запущена");
+            } else if ("STOP".equals(status)) {
+                ev.append("Установка остановлена");
+            }
+            ev.append(" (камера ").append(camNo);
+            ev.append(", было ").append(last.toLowerCase()).append(")");
+        }
+        if ("WARNING".equals(alarm) || "ERROR".equals(alarm)) {
+            if (ev.length() > 0) {
+                ev.append("; ");
+            }
+            ev.append("WARNING".equals(alarm) ? "Предупреждение температуры"
+                    : "Ошибка температуры");
+            ev.append(" (камера ").append(camNo);
+            if (setTemp.length() > 0 || actualTemp.length() > 0) {
+                ev.append(", уставка ").append(setTemp.length() > 0 ? setTemp : "?");
+                ev.append(", факт ").append(actualTemp.length() > 0 ? actualTemp : "?");
+            }
+            ev.append(")");
+        }
+        return ev.toString();
+    }
+
+    /**
+     * Заполнение кэша последних статусов камер из w2200_status (один раз
+     * после старта сервера): иначе после рестарта Main первое состояние
+     * каждой камеры выглядело бы «событием», хотя смена была давно.
+     */
+    private static void loadStatusCache() {
+        if (statusCacheLoaded) {
+            return;
+        }
+        synchronized (LAST_STATUS) {
+            if (statusCacheLoaded) {
+                return;
+            }
+            try {
+                // последняя строка каждой камеры: w2200Data.jsp читает те же
+                // данные через GetElementsHashMapDesc - используем его
+                GetElementsArray ge = new GetElementsArray("mySql", TABLE_STATUS);
+                HashMap usl = new HashMap();
+                usl.put("Sort", "ID");
+                Vector rows = ge.GetElementsHashMapDesc(usl, null, 0, STATUS_CACHE_ROWS);
+                if (rows != null) {
+                    for (int i = 0; i < rows.size(); i++) {
+                        Object r = rows.get(i);
+                        if (!(r instanceof HashMap)) {
+                            continue;
+                        }
+                        HashMap row = (HashMap) r;
+                        String pid = nvl(row.get("Program_ID"));
+                        String cam = nvl(row.get("Camera"));
+                        if (pid.length() == 0 || cam.length() == 0) {
+                            continue;
+                        }
+                        String key = pid + "|" + cam;
+                        if (!LAST_STATUS.containsKey(key)) {
+                            LAST_STATUS.put(key, nvl(row.get("Status")).toUpperCase());
+                        }
+                    }
+                }
+            } catch (Throwable ignore) {
+                // БД недоступна - кэш останется пустым, при следующей
+                // записи камер попытка повторится
+                return;
+            }
+            statusCacheLoaded = true;
+        }
+    }
+    /** Сколько последних строк w2200_status читать для первичного кэша. */
+    private static final int STATUS_CACHE_ROWS = 500;
 
     /**
      * Сохранение скриншота: PNG на диск + строка в w2200_screens.

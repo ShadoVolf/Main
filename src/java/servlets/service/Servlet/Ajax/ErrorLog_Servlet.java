@@ -59,6 +59,15 @@ public class ErrorLog_Servlet extends HttpServlet {
                         else {
                             t="False";
                         }
+                        // Дублирование сообщения установки в Rocket.Chat
+                        // (канал ПСИ, alert-сервер RoketBot): асинхронно, сбой
+                        // доставки не влияет на запись журнала/почту. Через
+                        // этот сервлет идут ошибки установок (сбои отправки
+                        // файлов, температурные аварии, проблемы запуска).
+                        // LogType нужен классификации уровня (ошибка);
+                        // ErrorMail проставляет его только внутри себя.
+                        echo.put("LogType", "ErrorLog");
+                        servlets.service.AlertSender.sendLogMessage(echo);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);

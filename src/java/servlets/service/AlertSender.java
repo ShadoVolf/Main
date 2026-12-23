@@ -115,6 +115,41 @@ public class AlertSender {
     }
 
     /**
+     * Дублирование сообщения от установки (не только StateEvent: логи,
+     * ошибки, температура, статусы) в канал ПСИ Rocket.Chat через
+     * alert-сервер RoketBot. Именно этим путём на стенде идут РАБОЧИЕ
+     * отправки (POST /psi -> PSI_CHANNEL), поэтому все события установок
+     * шлются туда же - общий канал ALERT_CHANNEL не используется.
+     *
+     * Асинхронно (отдельный поток-демон): приём сообщения сервлетом
+     * (Log_Servlet/ErrorLog_Servlet/W2200Status) не ждёт сети и не падает
+     * при недоступном alert-сервере.
+     *
+     * @param level уровень alert-сервера: info / warning / error / critical
+     *              (алиасы ru/en - см. _LEVELS alert_server.py)
+     * @param source кто сообщает ("Установка 1234", "W2200 (серийный 76648)")
+     * @param text  текст сообщения
+     */
+    public static void sendInstallationMessage(final String level, final String source, final String text) {
+        if (testMode) {
+            lastTestRequest = level + "|" + source + "|" + text;
+            return;
+        }
+        // Настройки читаются лениво; при недоступной БД - повтор с интервалом
+        if (!ensureLoaded()) {
+            return; // alert-сервер не настроен - дублирование отключено
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                postPsi(level, source, text);
+            }
+        }, "psi-alert-msg");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
      * ТЕСТОВОЕ сообщение для страницы проверки доступности серверов
      * (servercheck.jsp): синхронная отправка POST /alert на ОБЩИЙ канал
      * ALERT_CHANNEL (не ПСИ), чтобы проверка не смешивалась с событиями
@@ -262,6 +297,111 @@ public class AlertSender {
             exchange.put(key, value);
         }
     }
+
+    /**
+     * Дублирование записи журнала/ошибки установки (сервлеты Log_Servlet /
+     * ErrorLog_Servlet, структура HashMap как у Loging.LogMail) в канал ПСИ.
+     * Серийный номер берётся из FROM (клиент шлёт Serial@домен), уровень -
+     * по категории записи (LogType=ErrorLog -> ошибка, предупреждения по
+     * тексту -> внимание, остальное -> инфо) - той же логикой, что и
+     * маршрутизация писем по ящикам app_* (MailBoxes.category).
+     */
+    public static void sendLogMessage(HashMap temp) {
+        if (temp == null) {
+            return;
+        }
+        String message = temp.get("Message") == null ? "" : temp.get("Message").toString().trim();
+        if (message.length() == 0) {
+            return;
+        }
+        String logType = temp.get("LogType") == null ? "" : temp.get("LogType").toString().trim();
+        String category = MailBoxes.category(logType, message);
+        // уровень alert-сервера: ошибка -> error, предупреждение -> warning,
+        // информационное -> info (алиасы см. _LEVELS alert_server.py)
+        String level = MailBoxes.CATEGORY_ERROR.equals(category) ? "error"
+                : (MailBoxes.CATEGORY_WARNING.equals(category) ? "warning" : "info");
+        sendInstallationMessage(level, installationSource(temp), translateStatuses(message));
+    }
+
+    /**
+     * Источник сообщения установки для alert: "Установка <серийный> (ID)",
+     * серийный из FROM (клиент JavaSync шлёт Serial@домен); при отсутствии
+     * FROM - "Сервер Main" (сообщение формирует сам сервер).
+     */
+    private static String installationSource(HashMap temp) {
+        String serial = serialFrom(temp.get("FROM"));
+        String id = temp.get("ID") == null ? "" : temp.get("ID").toString().trim();
+        if (serial.length() > 0) {
+            return id.length() > 0
+                    ? "Установка " + serial + " (ID " + id + ")"
+                    : "Установка " + serial;
+        }
+        return id.length() > 0 ? "Сервер Main (ID " + id + ")" : "Сервер Main";
+    }
+
+    /**
+     * Серийный номер из адреса FROM (Serial@домен): часть до "@", без
+     * не-цифро-буквенных краёв (клиент шлёт "1234@npk2.morion").
+     */
+    static String serialFrom(Object from) {
+        if (from == null) {
+            return "";
+        }
+        String s = from.toString().trim();
+        int at = s.indexOf('@');
+        if (at >= 0) {
+            s = s.substring(0, at);
+        }
+        s = s.trim();
+        if (s.length() == 0) {
+            return "";
+        }
+        // ящики сервера (main_*/app_*, main/app) и технические адреса
+        // серийником не являются (Log_Servlet подставляет app@домен при
+        // отсутствии FROM у клиента)
+        if (s.startsWith("main_") || s.startsWith("app_") || s.equals("main") || s.equals("app")) {
+            return "";
+        }
+        return s;
+    }
+
+    /**
+     * Перевод английских статусов клиента в тексты для оператора:
+     * "Run Finished" -> "Установка завершила работу",
+     * "Run Stopped by Operator" -> "Установка остановлена оператором" и др.
+     * Статус ищется в начале/середине сообщения (клиент пишет их в Message
+     * вместе с подробностями).
+     */
+    static String translateStatuses(String message) {
+        if (message == null || message.length() == 0) {
+            return message;
+        }
+        String out = message;
+        for (int i = 0; i < STATUS_RU.length; i++) {
+            String en = STATUS_RU[i][0];
+            String ru = STATUS_RU[i][1];
+            int idx = out.toLowerCase().indexOf(en);
+            if (idx >= 0) {
+                out = out.substring(0, idx) + ru + out.substring(idx + en.length());
+                // после замены длина изменилась - продолжаем с обновлённой строки
+            }
+        }
+        return out;
+    }
+
+    /** Пары "английский статус (lowercase)" -> "русский текст" (без точки!). */
+    private static final String[][] STATUS_RU = {
+        {"run finished", "Установка завершила работу"},
+        {"run stopped by operator", "Установка остановлена оператором"},
+        {"run stopped", "Установка остановлена"},
+        {"run started", "Установка запущена"},
+        {"run start", "Установка запущена"},
+        {"installation stopped", "Установка остановлена"},
+        {"installation started", "Установка запущена"},
+        {"waiting for end temperature run", "Ожидание завершения температурного режима"},
+        {"temperature warning", "Предупреждение температуры"},
+        {"temperature error", "Ошибка температуры"},
+    };
 
     /** true - строка состоит только из ASCII (HTTP-заголовок). */
     static boolean isAscii(String s) {
