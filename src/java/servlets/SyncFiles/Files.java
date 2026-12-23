@@ -169,6 +169,23 @@ public class Files {
           }
         return f;
     }
+    /**
+     * Тип набора файлов установки для машины: machines.Setup_M_Type ?? M_Type.
+     * Раздельные Setup-файлы Saunders старого/нового формата (см.
+     * programs.getMachine): колонка machines.Setup_M_Type выделяет установке
+     * отдельный набор файлов установки, НЕ меняя machines.M_Type — код M_Type
+     * уходит в данные измерений (MeasureSQL пишет его в psi_data), DashBoard_New
+     * выбирает по нему конфигурации протоколов. NULL/пусто/старый getMachine
+     * без ключа Setup_Type → файлы установки ведутся по M_Type как раньше.
+     */
+    private String setupType(HashMap machine){
+        Object st = machine.get("Setup_Type");
+        if (st != null && st.toString().trim().length() > 0 && !st.toString().trim().equals("null")){
+            return st.toString().trim();
+        }
+        return machine.get("Type").toString();
+    }
+
     public  Vector testSetupFiles(Vector data){
         Vector result = new Vector();
          GetElementsArray t = new GetElementsArray("mySql","Setup_Machine_Files");
@@ -183,7 +200,7 @@ public class Files {
             } catch (SQLException ex) {
                
             }
-             String Type=machine.get("Type").toString();
+             String Type=setupType(machine);
              usl.put("M_Type", Type);
              Vector Fields = new Vector();
              Fields.addElement("FileName");
@@ -269,7 +286,7 @@ public class Files {
           } catch (SQLException ex) {
            ErrorSend("Ошибка получения типа установки files/write_setup_files ID "+temp.get("ID").toString());   
           }
-         Type=machine.get("Type").toString();
+         Type=setupType(machine);
       
         for (Iterator it = Data.iterator(); it.hasNext();) {
             HashMap Data1 = (HashMap)it.next();
@@ -471,7 +488,6 @@ public class Files {
                sav.put("Machine_Type", Type);
                SaveIntoBase t = new SaveIntoBase("mySql","files");
                f=t.insert(sav);
-               Thread.sleep(100);
               HashMap log = new HashMap();
                log.put("Type", Type);
                log.put("ID", data.get("ID").toString());
@@ -503,36 +519,56 @@ public class Files {
                log.put("Message", "Файл добавлен в БД "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
                ll.Log(log);
                //Отправитель - установка (приложение): FROM serial@домен почтового
-               //сервера, письмо идёт в ящики app_* (см. Loging.LogMail)
+               //сервера, письмо идёт в ящики app_* (см. Loging.LogMail).
+               //Почта, репликация и удаление файла с диска выполняются в фоновом
+               //потоке WriteFile-tail: раньше они шли в потоке запроса ДО
+               //формирования ответа, и при их задержке (SMTP ~30 с, недоступные
+               //серверы из ServerList, занятый файл) клиент не дожидался ответа
+               //за свой read timeout 180 с - возникала ложная "Ошибка записи
+               //на сервер" при фактически успешной записи в диск и БД
+               final HashMap logF=log;
+               final Loging llF=ll;
+               final HashMap filenameF=Filename;
+               final String serverNameF=ServerName;
+               final String pathF=Path;
+               final String msgDeleted="Файл удален с диска "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial;
                log.put("FROM", serial+"@"+MailBoxes.domain());
-               ll.LogMail(log);
-               if (isInDB(Filename)){
-                System.gc();
-               deleteFileMask(ServerName,Path);
-               log.put("Message", "Файл удален с диска "+FileName+" MD5 "+data.get("MD5").toString()+" Размер "+data.get("Size").toString()+" Установка №"+serial);
-               }
-               ll.Log(log);
-                 
+               new Thread(new Runnable() {
+                   public void run() {
+                       try {
+                           llF.LogMail(logF);
+                           if (isInDB(filenameF)){
+                               deleteFileMask(serverNameF,pathF);
+                               logF.put("Message", msgDeleted);
+                           }
+                           llF.Log(logF);
+                       } catch (Exception ex) {
+                           ErrorSend("Фоновая обработка после записи файла "+filenameF.get("Name").toString()+": "+ex.toString());
+                       }
+                   }
+               },"WriteFile-tail").start();
                }
                else {
                    f=false;
                     
                }
                }else {
-                   f=false;
+                   //Раньше ответ оставался пустым - без ключа Status: клиент
+                   //трактовал успешную запись как сбой, а на сервере не
+                   //оставалось следов для диагностики
+                   ErrorSend("Не найден File_ID по MD5 "+data.get("MD5").toString()+" файл "+FileName+" ID программы "+data.get("ID").toString()+" Установка №"+serial);
+                   result.put("Status", "False");
                }
                
         }
         catch (Exception ex) {
             String Mes="Ошибка записи файла на диск File"+data.get("FileName").toString()+" MD5 "+data.get("MD5").toString()+" Size "+data.get("Size").toString()+" ID программы "+data.get("ID").toString();
                ErrorSend(Mes);
-           if (f){
-               result.put("Status", "True");
-               
-           }   
-           else {
-               result.put("Status", "False");
-           }
+           //Всегда "False": раньше при успешной вставке в files (f=true) catch
+           //возвращал "True" - "тихий успех" при возможно незавершённом переносе
+           //данных в таблицы замеров; клиент после него удалял исходный файл
+           result.put("Status", "False");
+           result.put("Stage", "WriteFile");
                  
         }
           
@@ -543,25 +579,34 @@ public class Files {
          String mask=getMask(fileName);
          File f = new File(path);
          String files[] = f.list(new FileMask(mask));
+        if (files!=null){
         for (String file : files) {
             File g = new File(path+"\\" + file);
-            while (!g.delete()){
+            //Ограниченное число попыток: раньше бесконечный цикл удаления
+            //на занятом файле зависал в потоке обработки навсегда
+            int attempts=0;
+            while (!g.delete() && attempts<3){
                 try {
-                    Thread.sleep(5000);
+                    Thread.sleep(2000);
                 } catch (InterruptedException ex) {
-                   
+                    Thread.currentThread().interrupt();
+                    break;
                 }
+                attempts++;
             }
-                    
             g.delete();
+            if (g.exists()){
+                System.err.println("[Files.deleteFileMask] файл занят, не удалён (будет удалён при следующей синхронизации): "+path+"\\"+file);
+            }
+        }
         }
         File f2= new File(path+"\\" + fileName);
         if (!f2.exists()){
         f1=true;
         }
         return f1;
-          
-    } 
+
+    }
   public  String getMask(String fileName){
       int k=0;
       String name;
