@@ -169,6 +169,23 @@ public class Files {
           }
         return f;
     }
+    /**
+     * Тип набора файлов установки для машины: machines.Setup_M_Type ?? M_Type.
+     * Раздельные Setup-файлы Saunders старого/нового формата (см.
+     * programs.getMachine): колонка machines.Setup_M_Type выделяет установке
+     * отдельный набор файлов установки, НЕ меняя machines.M_Type — код M_Type
+     * уходит в данные измерений (MeasureSQL пишет его в psi_data), DashBoard_New
+     * выбирает по нему конфигурации протоколов. NULL/пусто/старый getMachine
+     * без ключа Setup_Type → файлы установки ведутся по M_Type как раньше.
+     */
+    private String setupType(HashMap machine){
+        Object st = machine.get("Setup_Type");
+        if (st != null && st.toString().trim().length() > 0 && !st.toString().trim().equals("null")){
+            return st.toString().trim();
+        }
+        return machine.get("Type").toString();
+    }
+
     public  Vector testSetupFiles(Vector data){
         Vector result = new Vector();
          GetElementsArray t = new GetElementsArray("mySql","Setup_Machine_Files");
@@ -183,7 +200,7 @@ public class Files {
             } catch (SQLException ex) {
                
             }
-             String Type=machine.get("Type").toString();
+             String Type=setupType(machine);
              usl.put("M_Type", Type);
              Vector Fields = new Vector();
              Fields.addElement("FileName");
@@ -269,7 +286,7 @@ public class Files {
           } catch (SQLException ex) {
            ErrorSend("Ошибка получения типа установки files/write_setup_files ID "+temp.get("ID").toString());   
           }
-         Type=machine.get("Type").toString();
+         Type=setupType(machine);
       
         for (Iterator it = Data.iterator(); it.hasNext();) {
             HashMap Data1 = (HashMap)it.next();

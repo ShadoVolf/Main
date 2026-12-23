@@ -102,6 +102,24 @@ public class programs {
        String Mtype_N=t1.get(Type, "Type", "ID");
        res.put("Type", Mtype);
        res.put("Type_Name", Mtype_N);
+       //Раздельные Setup-файлы Saunders старого/нового формата: колонка
+       //machines.Setup_M_Type задаёт ОТДЕЛЬНЫЙ набор файлов установки, НЕ
+       //меняя machines.M_Type. Код M_Type менять нельзя: он уходит в данные
+       //измерений (MeasureSQL пишет его в psi_data/SetupData), DashBoard_New
+       //выбирает конфигурации протоколов по коду (ms_table_headers.Machine_Type,
+       //ветвления Machine_Type == 25 и т.п.). NULL/пусто (или колонки ещё нет
+       //до ALTER TABLE) → файлы установки ведутся по M_Type как раньше.
+       String Setup_Mtype;
+       try {
+           GetElementByID tSetup = new GetElementByID("mySql","machines");
+           Setup_Mtype = tSetup.get(Type, "Setup_M_Type", "ID");
+       } catch (SQLException exSetup) {
+           Setup_Mtype = null; // колонки ещё нет — работаем по M_Type
+       }
+       if (Setup_Mtype == null || Setup_Mtype.trim().length() == 0 || Setup_Mtype.trim().equals("null")){
+           Setup_Mtype = Mtype;
+       }
+       res.put("Setup_Type", Setup_Mtype);
        GetElementByID t = new GetElementByID("mySql","Program_Options_ID");
        String Serial=t.get(ProgramID, "Serial", "ID");
        res.put("Serial", Serial);

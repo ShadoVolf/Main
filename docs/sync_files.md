@@ -97,3 +97,29 @@ Programs). Документация модуля создана по факту 
 | `final_plating_measure_type` | Справочник типов замеров |
 | `final_plating_files` | Сведения о принятых файлах замеров |
 | `archive_files` | Архив обработанных файлов |
+
+## Файлы установки (Setup) и код набора Setup_M_Type
+
+Файлы установки станций хранятся в `Setup_Machine_Files` / `Setup_Machine_Files_New`
+и ведутся по КОДУ НАБОРА: при выгрузке (`Files.Write_Setup_Files`) и
+сравнении (`Files.testSetupFiles`) код берётся из машины клиента, при
+скачивании — из параметра `M_Type`, который клиент получил от
+`getMachineServlet`. Клиентский цикл — `javasync2.syncSetupFiles`.
+
+С 2026-12-23 код набора задаётся колонкой `machines.Setup_M_Type`
+(NULL/пусто → `machines.M_Type`, как раньше; миграция
+`sql/2026-12-23_machines_setup_m_type.sql`). Сервер отдаёт резолвнутый код
+клиенту в ключе `Setup_Type` ответа `getMachineServlet`
+(`servlets.programs.programs.getMachine`).
+
+Зачем отдельная колонка: код `machines.M_Type` менять нельзя — он уходит в
+данные измерений (MeasureSQL пишет его в `psi_data` / `SetupData` /
+`PostProcessData`), DashBoard_New выбирает по нему конфигурации протоколов
+(`ms_table_headers.Machine_Type`) и ветвится по кодам (`Machine_Type == 25`
+и т.п.). Для установок Saunders старого типа (W2200(72739), Setup-файлы
+старого формата несовместимы с новыми) задано `Setup_M_Type = 27`: их файлы
+установки ведутся отдельным набором, при этом `Type` остаётся `'Saunders'`
+(ключ в других проектах), `M_Type` — 1, данные измерений не затрагиваются.
+Порядок внедрения (каждый шаг назад совместим): 1) SQL-миграция,
+2) обновление сервера, 3) обновление клиента JavaSync_New (старый клиент
+продолжает работать по M_Type).
