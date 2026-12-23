@@ -767,10 +767,38 @@ public class AlertSender {
                     saveToFile();
                     return;
                 }
+                System.err.println("[AlertSender] строка Type='Alert' найдена (ID="
+                        + row.get("ID") + "), но поле IP пустое - заполните IP в ServerList");
+            } else {
+                // ДИАГНОСТИКА: почему активная строка не выбрана. Повторный
+                // запрос БЕЗ фильтров Online/Active - в лог попадает конкретная
+                // причина (нет строки вовсе / Online=0 / Active=0), а не только
+                // "alert-сервер не настроен".
+                try {
+                    HashMap usl2 = new HashMap();
+                    usl2.put("Type", "Alert");
+                    usl2.put("Sort", "ID");
+                    usl2.put("SortWay", "ASC");
+                    java.util.ArrayList all = t.GetArray(usl2, null, Integer.valueOf(0), Integer.valueOf(0));
+                    if (all.isEmpty()) {
+                        System.err.println("[AlertSender] в ServerList нет ни одной строки Type='Alert'");
+                    } else {
+                        for (Object o : all) {
+                            HashMap r = (HashMap) o;
+                            System.err.println("[AlertSender] строка Type='Alert': ID=" + r.get("ID")
+                                    + ", IP='" + r.get("IP") + "', Port='" + r.get("Port")
+                                    + "', Online='" + r.get("Online") + "', Active='" + r.get("Active") + "'");
+                        }
+                        System.err.println("[AlertSender] активная строка не выбрана: требуется Online='1' И Active='1' И непустой IP");
+                    }
+                } catch (Throwable ignore) {
+                    // диагностика не должна маскировать основной результат
+                }
             }
             enabled = false;
         } catch (Throwable t) {
             // нет соединения с БД или таблицы - остаёмся на config-файле
+            System.err.println("[AlertSender] loadFromDB: ошибка БД - " + t);
             enabled = false;
         }
     }
