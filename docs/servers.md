@@ -3,7 +3,7 @@
 Классы `servlets.service.Servers` и `Admin.Servers.Servers` отвечают за
 определение текущего сервера приложений (таблица `ServerList`), его рабочих
 настроек (таблица `servers_options`) и поиск активных серверов других типов
-(mySql, Mail, FTP, Report). Рабочие директории синхронизации файлов
+(mySql, Mail, FTP, Report, Alert). Рабочие директории синхронизации файлов
 используются пакетом `servlets.SyncFiles` (см. `docs/sync_files.md`) через
 кэш `NPK2ServerConstants.get_SERVER_DIRECTORY()`.
 Документация модуля создана по факту изменений 2026-12-15
@@ -32,6 +32,28 @@
 изменении настроек сервера). Кэш используют: приём файлов измерительных
 установок (`servlets.SyncFiles.Files`) и удаление файлов с сервера
 (`servlets.SyncFiles.Ajax.DeleteFromServer`).
+
+## Изменение 2026-12-23: настройки alert-сервера — из ServerList (Type='Alert')
+
+**Настройки сервера для отправки сообщений от установок берутся из
+`ServerList`, тип сервера `Alert`** (по аналогии с почтовым сервером
+`Type='Mail'`, см. `docs/mail_server.md`). Речь о дублировании событий
+установок (ПСИ Start/Stop из `InstallationStateLog`) в Rocket.Chat через
+alert-сервер RoketBot — см. `docs/alert_server.md`.
+
+| Колонка ServerList (Type='Alert') | Назначение |
+| --- | --- |
+| `IP` | Адрес машины RoketBot (alert-сервер) |
+| `Port` | `ALERT_HTTP_PORT` alert-сервера (по умолчанию `8085`) |
+| `Login` | Токен `X-Alert-Token` (пусто = без токена) |
+| `Domain` | Путь проксирования (не используется) |
+
+Первая активная строка (`Online='1'`, `Active='1'`, по `ID ASC`) читается
+классом `servlets.service.AlertSender.loadFromDB()` и кэшируется в файл
+`alert_server.config` рядом с приложением (при недоступной БД — резервный
+источник). Пока строки `Type='Alert'` нет, дублирование событий ПСИ тихо
+отключено; строка добавляется SQL-скриптом
+`sql/2026-12-23_alert_server_list.sql` (идемпотентный).
 
 ## Изменение 2026-12-15: исправлена ложная ошибка getSyncDirectory
 
