@@ -746,7 +746,14 @@ public class AlertSender {
             usl.put("Active", "1");
             usl.put("Sort", "ID");
             usl.put("SortWay", "ASC");
-            java.util.ArrayList rows = t.GetArray(usl, new java.util.ArrayList(), Integer.valueOf(0), Integer.valueOf(0));
+            // ИСПРАВЛЕНО: Fields = null (как в MailServerConfig/Servers).
+            // Раньше передавался new ArrayList() - ПУСТОЙ, но не null список:
+            // GetArray тогда НЕ подставлял " * " после Select и выполнял
+            // builder.delete(length-1), съедавший пробел -> SQL
+            // "Select  from `ServerList` where ..." - синтаксическая ошибка
+            // MySQL, exception -> enabled=false -> "alert-сервер не настроен",
+            // хотя строка Type='Alert' (ID 38) есть и активна.
+            java.util.ArrayList rows = t.GetArray(usl, null, Integer.valueOf(0), Integer.valueOf(0));
             if (!rows.isEmpty()) {
                 HashMap row = (HashMap) rows.get(0);
                 String ip = row.get("IP") == null ? "" : row.get("IP").toString().trim();
