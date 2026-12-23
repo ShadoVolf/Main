@@ -93,7 +93,12 @@ public class AlertSender {
         }
         // Настройки читаются лениво; при недоступной БД - повтор с интервалом
         if (!ensureLoaded()) {
-            return; // alert-сервер не настроен - дублирование отключено
+            // alert-сервер не настроен - дублирование отключено; причина видна
+            // в catalina.out (иначе «почта уходит, а в чат ничего» необъяснима)
+            System.err.println("[AlertSender] alert-сервер не настроен (нет активной строки "
+                    + "Type='Alert' в ServerList) - сообщение НЕ отправлено: "
+                    + shortMsg(event + ": " + message));
+            return;
         }
         Thread t = new Thread(new Runnable() {
             @Override
@@ -137,7 +142,11 @@ public class AlertSender {
         }
         // Настройки читаются лениво; при недоступной БД - повтор с интервалом
         if (!ensureLoaded()) {
-            return; // alert-сервер не настроен - дублирование отключено
+            // причина молчания видна в catalina.out (>>/<< по каждому событию)
+            System.err.println("[AlertSender] alert-сервер не настроен (нет активной строки "
+                    + "Type='Alert' в ServerList) - сообщение НЕ отправлено: ["
+                    + level + "] " + source + ": " + shortMsg(text));
+            return;
         }
         Thread t = new Thread(new Runnable() {
             @Override
@@ -432,6 +441,19 @@ public class AlertSender {
         return s == null ? "" : s;
     }
 
+    /**
+     * Краткая версия сообщения для консольного лога (catalina.out):
+     * длинные тексты обрезаются, чтобы одна строка оставалась читаемой.
+     * Тело POST-запроса пишется целиком - в консоль уходит "как есть".
+     */
+    static String shortMsg(String s) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.trim();
+        return t.length() <= 160 ? t : t.substring(0, 160) + "...";
+    }
+
     /** Результат одной попытки POST (разбор ДО вердикта - как P Mail Server). */
     private static class AlertResult {
         /** HTTP 200 и {"ok": true} - сообщение принято ботом. */
@@ -501,6 +523,14 @@ public class AlertSender {
                 exchange.put("request" + suffix,
                         "POST http://" + host + ":" + port + path + "  " + body);
             }
+            // События установок (exchange=null) идут без живого лога страницы:
+            // сам запрос выводим в консоль сервера (catalina.out) - "сколько
+            // сообщений реально уходит на alert-сервер" видно сразу. Токен
+            // в заголовке и в лог НЕ пишется.
+            if (exchange == null) {
+                System.err.println("[AlertSender] >> POST http://" + host + ":" + port + path
+                        + "  " + body);
+            }
             con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("POST");
             con.setConnectTimeout(5000);
@@ -537,7 +567,15 @@ public class AlertSender {
             /* Вердикт: 200 и {"ok": true} (поле ok из ответа бота,
                не просто «строка содержит true») */
             r.delivered = code == 200 && "true".equalsIgnoreCase(jsonField(resp, "ok"));
-            if (!r.delivered) {
+            if (exchange == null) {
+                // событие установки: итог доставки в catalina.out (>> уже есть)
+                System.err.println(r.delivered
+                        ? "[AlertSender] << HTTP " + code
+                                + (resp.length() > 0 ? " " + resp : "") + " (доставлено в Rocket.Chat)"
+                        : "[AlertSender] << HTTP " + code
+                                + (resp.length() > 0 ? " " + resp : " (пустой ответ)")
+                                + " - сообщение (" + type + ") НЕ доставлено в Rocket.Chat");
+            } else if (!r.delivered) {
                 System.err.println("AlertSender: сообщение (" + type + ") не доставлено в Rocket.Chat ("
                         + code + " " + resp + ")");
             }
@@ -547,7 +585,12 @@ public class AlertSender {
             if (exchange != null) {
                 exchange.put("response" + suffix, "ОШИБКА СОЕДИНЕНИЯ: " + t);
             }
-            System.err.println("AlertSender: ошибка доставки сообщения (" + type + ") в Rocket.Chat: " + t);
+            if (exchange == null) {
+                System.err.println("[AlertSender] << ОШИБКА СОЕДИНЕНИЯ: " + t
+                        + " - сообщение (" + type + ") НЕ доставлено в Rocket.Chat");
+            } else {
+                System.err.println("AlertSender: ошибка доставки сообщения (" + type + ") в Rocket.Chat: " + t);
+            }
         } finally {
             if (con != null) {
                 con.disconnect();
