@@ -15,6 +15,7 @@
 | `sql/2026-12-23_alert_server_list.sql` | Строка alert-сервера в ServerList (`Type='Alert'`), идемпотентная |
 | `sql/2026-12-22_installation_state_log.sql` | Таблица журнала `installation_state_log` (создаётся и автоматически при первом событии) |
 | `alert_server.config` | Кэш настроек рядом с приложением (как `mail_server.config` у MailServerConfig) |
+| `web/servercheck.jsp` + `servlets.service.Servlet.ServerCheck` | Страница «Проверка серверов»: TCP-порт alert-сервера + тестовое сообщение (см. раздел 7) |
 
 Alert-сервер — [ShadoVolf/RoketBot](https://github.com/ShadoVolf/RoketBot)
 (HTTP API, порт `ALERT_HTTP_PORT` = 8085 по умолчанию).
@@ -81,10 +82,30 @@ X-Alert-Token: <Login из ServerList>   (если не пуст)
 `test/servlets/service/AlertSenderTest.java` (JUnit 4, без сети и БД):
 
 * `testPsiEventInTestMode` — testMode подменяет отправку и фиксирует событие;
+* `testSendTestAlertInTestMode` — тестовое сообщение: непустой host → true, фиксация `Test|IP|Port`;
 * `testDisabledSenderIsSilent` — без настроек отправка тихо отключена;
 * `testJsonEscaping` — экранирование JSON (`"`, `\`, `\n`, null).
 
-## 6. Ограничения
+См. также `test/servlets/service/Servlet/ServerCheckTest.java` — тесты
+сервлета проверки серверов (JSON-экранирование, логика skip, nvl).
+
+
+## 6. Тестовое сообщение со страницы «Проверка серверов»
+
+Страница `servercheck.jsp` (см. `docs/servers.md`) при проверке alert-сервера
+отправляет на него **тестовое сообщение**: `AlertSender.sendTestAlert(IP, Port, Login)` —
+POST `/alert` (ОБЩИЙ канал `ALERT_CHANNEL`, не ПСИ), JSON
+`{"level":"info","source":"Тест доступности сервера Main","text":"Проверка связи ...","type":"test"}`.
+
+Отличия от событий ПСИ:
+
+* адрес/порт/токен берутся напрямую из проверяемой строки ServerList
+  (не из кэша AlertSender) — страница проверяет строку как есть;
+* отправка синхронная: страница ждёт ответ бота (не дольше 6 с);
+* сервер считается доступным, только если бот ответил `{"ok": true}` —
+  открытого TCP-порта недостаточно.
+
+## 7. Ограничения
 
 * Один alert-сервер: используется первая активная строка `Type='Alert'`
   (нет перебора нескольких alert-серверов, в отличие от файлового архива).

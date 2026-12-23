@@ -37,6 +37,17 @@ public class AlertSenderTest {
     }
 
     @Test
+    public void testSendTestAlertInTestMode() {
+        // тестовое сообщение со страницы проверки серверов (servercheck.jsp):
+        // в testMode фиксируется запрос, непустой host -> true
+        AlertSender.testMode = true;
+        AlertSender.lastTestRequest = null;
+        assertTrue("непустой host - сообщение уходит", AlertSender.sendTestAlert("172.16.20.30", "8085", ""));
+        assertEquals("Test|172.16.20.30|8085", AlertSender.lastTestRequest);
+        assertFalse("пустой host - отправки нет", AlertSender.sendTestAlert("", "8085", ""));
+    }
+
+    @Test
     public void testDisabledSenderIsSilent() {
         // без настроек (БД недоступна, config-файла нет) отправка тихо отключена
         AlertSender.testMode = false;

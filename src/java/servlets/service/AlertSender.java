@@ -107,6 +107,33 @@ public class AlertSender {
     }
 
     /**
+     * ТЕСТОВОЕ сообщение для страницы проверки доступности серверов
+     * (servercheck.jsp): синхронная отправка POST /alert на ОБЩИЙ канал
+     * ALERT_CHANNEL (не ПСИ), чтобы проверка не смешивалась с событиями
+     * установок. Использует переданные адрес/порт/токен из ServerList,
+     * НЕ кэш AlertSender - страница проверяет строку ServerList как есть.
+     *
+     * @param host адрес alert-сервера (IP из ServerList, Type='Alert')
+     * @param port порт alert-сервера (Port из ServerList)
+     * @param token токен X-Alert-Token (Login из ServerList, может быть пуст)
+     * @return true - alert-сервер принял сообщение и ответил {"ok": true}
+     */
+    public static boolean sendTestAlert(String host, String port, String token) {
+        if (testMode) {
+            lastTestRequest = "Test|" + host + "|" + port;
+            return host != null && host.trim().length() > 0;
+        }
+        if (host == null || host.trim().length() == 0) {
+            return false;
+        }
+        String p = (port == null || port.trim().length() == 0) ? "8085" : port.trim();
+        return post("info", "Тест доступности сервера Main",
+                "Проверка связи с alert-сервером " + host + ":" + p
+                + " со страницы контроля серверов: сообщение доставлено, канал Rocket.Chat работает",
+                "test", host.trim(), p, (token == null ? "" : token.trim()), ALERT_PATH);
+    }
+
+    /**
      * Отправка JSON {"level","source","text"} на путь /psi alert-сервера.
      * Ошибки не бросаются наружу: дублирование в чат не должно ломать приём
      * события - сбой пишется в консоль/журнал ошибок.
@@ -114,46 +141,60 @@ public class AlertSender {
      */
     private static boolean postPsi(String level, String source, String text) {
         synchronized (SEND_LOCK) {
-            HttpURLConnection con = null;
-            try {
-                StringBuilder body = new StringBuilder(256);
-                body.append("{")
-                        .append("\"level\":\"").append(jsonEsc(level)).append("\",")
-                        .append("\"source\":\"").append(jsonEsc(source)).append("\",")
-                        .append("\"text\":\"").append(jsonEsc(text)).append("\",")
-                        .append("\"type\":\"psi\"")
-                        .append("}");
-                URL url = new URL("http://" + host + ":" + port + PSI_PATH);
-                con = (HttpURLConnection) url.openConnection();
-                con.setRequestMethod("POST");
-                con.setConnectTimeout(5000);
-                con.setReadTimeout(10000);
-                con.setDoOutput(true);
-                con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                if (token.length() > 0) {
-                    con.setRequestProperty("X-Alert-Token", token);
-                }
-                OutputStream os = con.getOutputStream();
-                Writer w = new OutputStreamWriter(os, "UTF-8");
-                w.write(body.toString());
-                w.flush();
-                w.close();
-                int code = con.getResponseCode();
-                String resp = readAll(con.getInputStream());
-                boolean ok = code == 200 && resp.contains("\"ok\"") && resp.contains("true");
-                if (!ok) {
-                    System.err.println("AlertSender: ПСИ-событие не доставлено в Rocket.Chat ("
-                            + code + " " + resp + ")");
-                }
-                return ok;
-            } catch (Throwable t) {
-                // alert-сервер недоступен - не влияет на основную обработку
-                System.err.println("AlertSender: ошибка доставки ПСИ-события в Rocket.Chat: " + t);
-                return false;
-            } finally {
-                if (con != null) {
-                    con.disconnect();
-                }
+            return post(level, source, text, "psi", host, port, token, PSI_PATH);
+        }
+    }
+
+    /**
+     * Отправка JSON {"level","source","text","type"} на alert-сервер.
+     * @param type тип сообщения: "psi" - события установок, "test" - проверка
+     * @param host адрес alert-сервера
+     * @param port порт alert-сервера
+     * @param token токен X-Alert-Token (пусто - без заголовка)
+     * @param path путь сервиса (/psi или /alert)
+     * @return true - alert-сервер ответил {"ok": true}
+     */
+    private static boolean post(String level, String source, String text, String type,
+            String host, String port, String token, String path) {
+        HttpURLConnection con = null;
+        try {
+            StringBuilder body = new StringBuilder(256);
+            body.append("{")
+                    .append("\"level\":\"").append(jsonEsc(level)).append("\",")
+                    .append("\"source\":\"").append(jsonEsc(source)).append("\",")
+                    .append("\"text\":\"").append(jsonEsc(text)).append("\",")
+                    .append("\"type\":\"").append(jsonEsc(type)).append("\"")
+                    .append("}");
+            URL url = new URL("http://" + host + ":" + port + path);
+            con = (HttpURLConnection) url.openConnection();
+            con.setRequestMethod("POST");
+            con.setConnectTimeout(5000);
+            con.setReadTimeout(10000);
+            con.setDoOutput(true);
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (token != null && token.length() > 0) {
+                con.setRequestProperty("X-Alert-Token", token);
+            }
+            OutputStream os = con.getOutputStream();
+            Writer w = new OutputStreamWriter(os, "UTF-8");
+            w.write(body.toString());
+            w.flush();
+            w.close();
+            int code = con.getResponseCode();
+            String resp = readAll(con.getInputStream());
+            boolean ok = code == 200 && resp.contains("\"ok\"") && resp.contains("true");
+            if (!ok) {
+                System.err.println("AlertSender: сообщение (" + type + ") не доставлено в Rocket.Chat ("
+                        + code + " " + resp + ")");
+            }
+            return ok;
+        } catch (Throwable t) {
+            // alert-сервер недоступен - не влияет на основную обработку
+            System.err.println("AlertSender: ошибка доставки сообщения (" + type + ") в Rocket.Chat: " + t);
+            return false;
+        } finally {
+            if (con != null) {
+                con.disconnect();
             }
         }
     }

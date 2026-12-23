@@ -561,6 +561,10 @@
         <servlet-class>servlets.service.Servlet.Ajax.TestServer</servlet-class>
     </servlet>
     <servlet>
+        <servlet-name>ServerCheck</servlet-name>
+        <servlet-class>servlets.service.Servlet.ServerCheck</servlet-class>
+    </servlet>
+    <servlet>
         <servlet-name>CheckUserEKey</servlet-name>
         <servlet-class>servlets.Login.Servlets.CheckUserEKey</servlet-class>
     </servlet>
@@ -1307,6 +1311,10 @@
     <servlet-mapping>
         <servlet-name>TestServer</servlet-name>
         <url-pattern>/TestServer</url-pattern>
+    </servlet-mapping>
+    <servlet-mapping>
+        <servlet-name>ServerCheck</servlet-name>
+        <url-pattern>/ServerCheck</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
         <servlet-name>CheckUserEKey</servlet-name>
