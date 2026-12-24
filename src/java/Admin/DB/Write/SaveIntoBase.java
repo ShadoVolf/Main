@@ -11,11 +11,13 @@ import Admin.DB.Connect.Connect;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.Vector;
@@ -189,16 +191,25 @@ public class SaveIntoBase extends Connect{
             sql=getInsertString(Data);
             String sql_str=sql.toString();
             st=base.prepareStatement(sql_str);
+            HashSet numericCols=numericDateColumns(base, Table);
             for (int i=0;i<Data.size();i++){
                 int k1=i+1;
-                if (Data.get(te[i])!=null){ 
-                        st.setString(k1, Data.get(te[i]).toString());         
+                Object val=Data.get(te[i]);
+                if (val!=null && val.toString().trim().length()>0){
+                        st.setString(k1, val.toString());
                }
-               else {
-                      st.setNull(k1, java.sql.Types.VARCHAR); 
-                   
+               else if (val!=null && numericCols.contains(te[i].toString().toUpperCase())){
+                      // ДОБАВЛЕНО: пустая строка в числовой/датовой колонке -> NULL,
+                      // иначе MySQL strict: "Incorrect integer value: '' for column
+                      // coordinator.lotrk.Count" (синхронизация заказы1с_новые)
+                      st.setNull(k1, java.sql.Types.INTEGER);
+
                    }
-                
+               else {
+                      st.setNull(k1, java.sql.Types.VARCHAR);
+
+                   }
+
             }
             k=st.executeUpdate();
             if (k>0){
@@ -783,8 +794,16 @@ public class SaveIntoBase extends Connect{
           try (PreparedStatement st = base.prepareStatement(sqlStr)) {
               int count=1;
                 for (Object te1 : te) {
-                    if (data.get(te1) != null) {
-                        st.setString(count, data.get(te1).toString());
+                    Object val=data.get(te1);
+                    // ДОБАВЛЕНО: пустая строка в числовой/датовой колонке отвергается
+                    // MySQL strict ("Incorrect integer value: ''") - пишем NULL;
+                    // для символьных колонок поведение прежнее ('' сохраняется)
+                    boolean emptyNumeric=false;
+                    if (val!=null && val.toString().trim().length()==0 && FieldTypes.containsKey(te1)){
+                        emptyNumeric=isNumericDateTypeName(FieldTypes.get(te1).toString());
+                    }
+                    if (val!=null && !emptyNumeric) {
+                        st.setString(count, val.toString());
                     } else {
                         if (FieldTypes.containsKey(te1)) {
                             String Type = FieldTypes.get(te1).toString();
@@ -847,12 +866,83 @@ public class SaveIntoBase extends Connect{
       return f;
   }
   /**
+   * Числовой или датовый тип колонки (для замены пустого значения на NULL).
+   * MySQL в режиме STRICT_TRANS_TABLES отвергает пустую строку для таких
+   * колонок: "Data truncation: Incorrect integer value: '' for column
+   * coordinator.lotrk.Count" - при синхронизации NULL из MSSQL превращался
+   * в '' и запись/обновление строки падало. MSSQL такие значения принимал
+   * молча ('' -> 0 для int), поэтому ошибка проявилась только на mySQL.
+   */
+  static boolean isNumericDateTypeName(String typeName){
+      if (typeName==null){
+          return false;
+      }
+      String t=typeName.toUpperCase();
+      return t.contains("INT")||t.contains("DECIMAL")||t.contains("NUMERIC")
+              ||t.contains("DOUBLE")||t.contains("FLOAT")||t.contains("REAL")
+              ||t.contains("DATE")||t.contains("TIME")||t.equals("YEAR");
+  }
+  /**
+   * Кэш числовых/датовых колонок таблиц: ключ "catalog|table", значение -
+   * HashSet имен колонок в верхнем регистре. update()/insert() вызываются
+   * построчно для тысяч строк синхронизации - запрос метаданных на каждую
+   * строку недопустим, типы колонок определяются один раз на таблицу.
+   */
+  private static final HashMap NumericDateColumnsCache=new HashMap();
+  /**
+   * Имена числовых и датовых колонок таблицы по метаданным соединения,
+   * в верхнем регистре (isNumericDateTypeName). При ошибке метаданных
+   * возвращается пустой набор - поведение прежнее ('' пишется как раньше).
+   */
+  private static HashSet numericDateColumns(Connection base, String table){
+      String catalog="";
+      try {
+          String c=base.getCatalog();
+          if (c!=null){
+              catalog=c;
+          }
+      } catch (Throwable ex) {
+          /* каталог недоступен - ключ без него */
+      }
+      String key=catalog+"|"+table;
+      synchronized (NumericDateColumnsCache) {
+          if (NumericDateColumnsCache.containsKey(key)){
+              return (HashSet)NumericDateColumnsCache.get(key);
+          }
+      }
+      HashSet cols=new HashSet();
+      boolean ok=false;
+      try {
+          ResultSet rs=base.getMetaData().getColumns(catalog, null, table, "%");
+          try {
+              while (rs.next()){
+                  String col=rs.getString("COLUMN_NAME");
+                  String type=rs.getString("TYPE_NAME");
+                  if (col!=null && isNumericDateTypeName(type)){
+                      cols.add(col.toUpperCase());
+                  }
+              }
+          } finally {
+              rs.close();
+          }
+          ok=true;
+      } catch (Throwable ex) {
+          /* метаданные недоступны - пустая строка пишется как прежде ('') */
+      }
+      if (ok){
+          synchronized (NumericDateColumnsCache) {
+              NumericDateColumnsCache.put(key, cols);
+          }
+      }
+      return cols;
+  }
+  /**
    * Универсальный Update для баз MS b My
    * @param usl
    * @param data
    * @param base - подключение к БД
    * @return
-   * @throws SQLException 
+   * @throws SQLException
    */
    public boolean update(HashMap usl, HashMap data, Connection base) throws SQLException{
       boolean f=false;
@@ -863,13 +953,22 @@ public class SaveIntoBase extends Connect{
             String sql = null;
             Set gg=data.keySet();
             Object[] te=gg.toArray();
+            HashSet numericCols=numericDateColumns(base, Table);
             for (Object te1 : te) {
                 String temp="";
                 if (data.get(te1)!=null){
                     temp= data.get(te1).toString();
                 }
                 sql_b.append(Utils.Utility.getDBSeparator(DBType)[0]).append(te1.toString()).append(Utils.Utility.getDBSeparator(DBType)[1]);
-                sql_b.append(" = ").append("'").append(temp).append("'").append(",").append(" ");
+                // ДОБАВЛЕНО: пустое значение числовой/датовой колонки пишется
+                // как NULL, а не '' - MySQL strict отвергает "Incorrect integer
+                // value: ''" (column lotrk.Count при синхронизации заказы1с_новые)
+                if (temp.trim().length()==0 && numericCols.contains(te1.toString().toUpperCase())){
+                    sql_b.append(" = ").append("NULL").append(",").append(" ");
+                }
+                else {
+                    sql_b.append(" = ").append("'").append(temp).append("'").append(",").append(" ");
+                }
             }
             sql_b.delete(sql_b.length()-2, sql_b.length());
             if (usl!=null){

@@ -23,8 +23,9 @@ public class GetMskByID {
         
         }
         catch (SQLException ex) {
-        System.err.print("Error  get msk RQ");
-        
+            // ДИАГНОСТИКА: причина и запрошенный ID вместо безликого сообщения
+            System.err.println("Error  get msk by ID ('" + ID + "'): " + ex);
+
         }
         
         

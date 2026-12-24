@@ -1378,3 +1378,89 @@ getServerWorkStatus, setServerSyncData, setServerWorkStatus) и сервлет
 - `web/syncData.jsp` - controlServerLight через селектор;
 - `test/Admin/DB/BDServiceResolveTest.java` - +1 тест;
 - `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.
+
+## 34. Data truncation "Incorrect integer value: ''" (lotrk.Count): пустое значение числовой/датовой колонки пишется как NULL (2026-12-24)
+
+### 34.1. Симптом
+
+Синхронизация `заказы1с_новые` (LotRK, основной сервер MES1) на диапазоне
+20000...22000:
+
+    ОШИБКА обновления строк в mySQL LotRK: com.mysql.jdbc.MysqlDataTruncation:
+    Data truncation: Incorrect integer value: '' for column
+    `coordinator`.`lotrk`.`Count` at row 1
+
+    ... at Admin.DB.Write.SaveIntoBase.update(SaveIntoBase.java:886)
+    at Admin.DB.Sync.MSSQL.SyncLots.UpdateSql(SyncLots.java:1356)
+    at Admin.DB.Sync.MSSQL.LotsRKSyncRun.run(LotsRKSyncRun.java:79)
+
+Синхронизация не останавливалась (построчная обработка из раздела 27),
+но строка с пустым Count не переносилась - данные сторон расходились.
+В том же журнале - склеенная строка `Error  get msk RQError  get msk RQ...`
+(десятки повторов без перевода строки).
+
+### 34.2. Причина
+
+`SaveIntoBase.update(usl, data, base)` (универсальный построчный UPDATE
+строкой) для значения NULL подставлял в SQL пустую строку `''`, и пустое
+значение любой колонки записывалось как `'Count'=''`. MySQL в режиме
+STRICT_TRANS_TABLES отвергает пустую строку для числовых колонок
+(`Incorrect integer value: ''`); MSSQL ту же пустую строку молча приводил
+к 0, поэтому на MSSQL-стороне ошибка не проявлялась никогда.
+
+Тот же класс ошибки был и на других путях записи:
+- `insert(HashMap)` (INSERT синхронизации, `writeSql`) - пустое значение
+  уходило `setString("")`;
+- `UpdatePR` (статусы/настройки, Prepared) - пустое значение не-NULL уходило
+  `setString("")`.
+
+### 34.3. Что изменено
+
+- `src/java/Admin/DB/Write/SaveIntoBase.java`:
+  - статический `isNumericDateTypeName(type)` - числовые/датовые типы
+    (INT/BIGINT/DECIMAL/NUMERIC/DOUBLE/FLOAT/REAL/DATE/DATETIME/TIMESTAMP/
+    TIME/YEAR);
+  - `numericDateColumns(Connection, table)` - имена числовых/датовых колонок
+    таблицы по метаданным соединения; результат кэшируется по ключу
+    `catalog|table` (update()/insert() вызываются построчно для тысяч строк
+    синхронизации - запрос метаданных на каждую строку недопустим; при
+    недоступных метаданных - прежнее поведение);
+  - `update(usl, data, base)`: пустое значение числовой/датовой колонки
+    пишется `= NULL` вместо `=''` (символьные колонки - как прежде `''`);
+  - `insert(HashMap)`: пустое значение числовой/датовой колонки -
+    `setNull` вместо `setString("")`;
+  - `UpdatePR`: то же для Prepared-пути (по типам из getColumnTypes);
+    символьные колонки сохраняют прежнее поведение.
+- Диагностика "Error get msk RQ" (все копии, как в c154a1a): в catch теперь
+  печатается причина SQLException и параметр запроса, `println` вместо
+  `print` (строки перестают склеиваться):
+  - `servlets/Login/Servlets/Ajax/GetMskRQ.java` - getMsk(spc);
+  - `servlets/GetSpcRq.java` - getSpc/getSpcS (type), getSpcByID (ID; раньше
+    здесь печаталось даже чужое "get msk RQ" - копипаст);
+  - `servlets/psijournal/GetMskByID.java` - getMsk(ID).
+- `test/Admin/DB/Write/SaveIntoBaseTest.java` - переписан: автогенерированный
+  прототип NetBeans содержал `fail("The test case is a prototype.")` в каждом
+  тесте (весь класс падал без БД); теперь - тесты isNumericDateTypeName
+  (числовые/датовые/символьные типы), без сети и БД.
+
+### 34.4. Замечания по инсталляции пользователя
+
+- После развертывания строки с пустым Count из MSSQL переносятся в
+  `coordinator.lotrk.Count` как NULL. Если колонка объявлена `NOT NULL`,
+  следующим сообщением будет `Column 'Count' cannot be null` - тогда либо
+  `ALTER TABLE lotrk MODIFY Count INT NULL`, либо обеспечьте значение Count
+  в MSSQL-данных; NULL здесь честнее подставляемого ранее нуля.
+- Повторяющийся `Error get msk RQ` в старом журнале - от развернутого WAR
+  до исправлений: диагностика причины появляется только после замены WAR.
+
+### 34.5. Измененные файлы (итерация 14)
+
+- `src/java/Admin/DB/Write/SaveIntoBase.java` - isNumericDateTypeName,
+  numericDateColumns (+кэш), NULL вместо '' в update/insert/UpdatePR;
+- `src/java/servlets/Login/Servlets/Ajax/GetMskRQ.java` - диагностика в catch;
+- `src/java/servlets/GetSpcRq.java` - диагностика в 3 catch (включая
+  getSpcByID с чужим текстом);
+- `src/java/servlets/psijournal/GetMskByID.java` - диагностика в catch;
+- `test/Admin/DB/Write/SaveIntoBaseTest.java` - реальные тесты вместо
+  прототипа;
+- `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.

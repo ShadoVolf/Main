@@ -107,6 +107,23 @@
 | `MSSQLStateCheck` | проверки состояния MSSQL и пары MSSQL↔mySQL |
 | `SyncProgress` | текущий прогресс синхронизации и краткие сводки (память JVM) |
 
+### Пустые значения при записи в mySQL (SaveIntoBase)
+
+Сторонний MSSQL принимает пустую строку в числовую колонку молча
+(`''` → 0), MySQL в режиме STRICT_TRANS_TABLES отвечает ошибкой
+`Data truncation: Incorrect integer value: ''` — при синхронизации NULL из
+MSSQL превращался в `''` и строка не переносилась (пример: `lotrk.Count`).
+Правило записи (раздел 34 в `db_sync_changes.md`):
+
+- **числовые/датовые колонки** (INT/BIGINT/DECIMAL/NUMERIC/DOUBLE/FLOAT/
+  REAL/DATE/DATETIME/TIMESTAMP/TIME/YEAR) при пустом значении пишутся как
+  **NULL** — в `update(usl, data)` (SQL-строка), `insert(HashMap)` и
+  `UpdatePR` (Prepared);
+- **символьные колонки** сохраняют прежнее поведение (`''`);
+- список числовых/датовых колонок берется из метаданных соединения один раз
+  на таблицу (`numericDateColumns`, кэш `catalog|table`); при недоступных
+  метаданных — прежнее поведение.
+
 ### Таблица LotRK (двунаправленное слияние — `JoinData`)
 
 1. Данные обеих сторон чистятся от дубликатов и мусора (`LotDedup`).

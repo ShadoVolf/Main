@@ -46,7 +46,8 @@ public class GetSpcRq extends Connect{
         
         }
         catch (SQLException ex) {
-        System.err.print("Error  get spc RQ");
+            // ДИАГНОСТИКА: причина и запрошенный тип вместо безликого сообщения
+            System.err.println("Error  get spc RQ (type '" + type + "'): " + ex);
         }
         
         
@@ -89,7 +90,8 @@ public class GetSpcRq extends Connect{
         
         }
         catch (SQLException ex) {
-        System.err.print("Error  get spc RQ");
+            // ДИАГНОСТИКА: причина и запрошенный тип вместо безликого сообщения
+            System.err.println("Error  get spc RQ (type '" + type + "'): " + ex);
         }
         
         
@@ -104,7 +106,9 @@ public class GetSpcRq extends Connect{
            msk=temp.get(ID, "наименование", "номенклатура");
         }
         catch (SQLException ex) {
-        System.err.print("Error  get msk RQ");
+            // ДИАГНОСТИКА: причина и запрошенный ID вместо безликого сообщения
+            // (раньше здесь печаталось даже чужое "get msk RQ" - копипаст)
+            System.err.println("Error  get spc by ID ('" + ID + "'): " + ex);
         }
 
         return msk;

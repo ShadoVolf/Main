@@ -83,8 +83,12 @@ public class GetMskRQ extends HttpServlet {
         
         }
         catch (SQLException ex) {
-        System.err.print("Error  get msk RQ");
-        
+            // ДИАГНОСТИКА: раньше печаталось только "Error  get msk RQ" без
+            // причины и без перевода строки (строки склеивались в логе).
+            // Теперь видно, что именно упало (нет строки Номенклатура
+            // с таким наименованием / нет таблицы МСК / нет соединения с БД).
+            System.err.println("Error  get msk RQ ('" + spc + "'): " + ex);
+
         }
         
         
