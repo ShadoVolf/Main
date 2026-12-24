@@ -1464,3 +1464,98 @@ STRICT_TRANS_TABLES отвергает пустую строку для числ
 - `test/Admin/DB/Write/SaveIntoBaseTest.java` - реальные тесты вместо
   прототипа;
 - `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.
+
+## 35. «Error get msk by ID» со значением МСК вместо ID; 100% ЦП при запуске/остановке синхронизации MSSQL (2026-12-24)
+
+### 35.1. Симптомы
+
+После развертывания раздела 34 в журнале появилась причина ошибки чтения
+МСК на главной странице (дашборд):
+
+    Error  get msk by ID ('126-215-25'): com.microsoft.sqlserver.jdbc.
+    SQLServerException: Conversion failed when converting the varchar value
+    '126-215-25' to data type int.
+
+Каждое значение повторялось дважды (две загрузки страницы). Дополнительно:
+после кнопки «Запустить синхронизацию MSSQL» - очень высокий уровень
+загрузки ЦП, который не падает после «Остановить».
+
+### 35.2. Причина 1: значение МСК вместо ID
+
+`psi_journal.MSK` хранит РАЗНЫЕ данные: числовой ID МСК (обычная форма
+журнала) и значение МСК из скана штрихкода ('126-215-25' - это мскРеал,
+не ID; `SaveData` для потока DataType=barcode сохраняет `MSKBarCodeValue`
+как есть). Читатели журнала давным-давно учитывают это: в
+`GetPsiJournal`/`GetUgolTable` lookup выполняется только после успешного
+`Integer.valueOf(MSK)`, иначе значение выводится как есть.
+
+Третий читатель - дашборд `web/index.jsp` (`dashRecentPsi` из 5 последних
+строк журнала + `dashMskName`) - был БЕЗ этого guard'а: для значения
+'126-215-25' уходил запрос `SELECT мскРеал FROM МСК WHERE мск='126-215-25'`,
+MSSQL отвергал его (колонка `мск` - INT). До раздела 34 это выглядело как
+безликое «Error get msk RQ» без параметра.
+
+### 35.3. Причина 2: 100% ЦП и несброс после остановки
+
+- `writeSql`/`UpdateSql` синхронизации ходили ПО СТРОКЕ вызовом
+  `t.insert(...)`/`t.update(...)`, а каждый такой вызов открывал НОВОЕ
+  соединение (`Connect.getConnection` -> `DriverManager.getConnection`,
+  пула нет): TCP+авторизация на каждую строку. Для заказа1с_новые это
+  десятки тысяч соединений за прогон - ЦП на 100% на весь цикл.
+- Кнопка «Остановить» (stop_mssql) писала только `Status=Stop` в
+  synctablesrq: останавливались только СЛЕДУЮЩИЕ запуски таймера, ТЕКУЩИЙ
+  цикл дожёвывал весь прогон (десятки тысяч строк, минуты/часы) - поэтому
+  ЦП «не падал после остановки». Сообщение об остановке честно говорило
+  «текущий цикл завершится», но прервать цикл было нечем.
+
+### 35.4. Что изменено
+
+- `web/index.jsp` (`dashMskName`): lookup `GetMskByID.getMsk` только для
+  числового значения (`Long.parseLong`), иначе значение выводится как есть.
+- `src/java/servlets/psijournal/GetPsiJournal.java`: тот же guard для Spc
+  (Spc тоже может прийти не числом) - предотвращает следующую волну
+  «Error get spc by ID».
+- `src/java/Admin/DB/Write/SaveIntoBase.java`: перегрузка
+  `insert(HashMap, Connection)` - вставка в УЖЕ открытое соединение;
+  `insert(HashMap)` вызывает её (прежнее поведение сохранено).
+- `src/java/Admin/DB/Sync/MSSQL/SyncLots.java`:
+  - `writeSql`/`UpdateSql` - ОДНО соединение на весь цикл (закрывается в
+    finally) + проверка команды остановки на каждой строке (прерывание
+    фиксируется в живом логе с остатком строк);
+  - `DeleteSql` - та же проверка остановки.
+- `src/java/Admin/DB/Sync/MSSQL/LotsRKSyncRun.java`: проверки остановки
+  между фазами (после удаления/записи/обновления) - `stopCycle`: снимает
+  Work, выключает планировщик, изымает таблицу из реестра; статус 100/
+  LastSync при прерывании НЕ пишется (синхронизация не завершена, а
+  остановлена); при остановке по Status=Stop на тике таблица тоже
+  изымается из реестра (`unregister`).
+- `src/java/Admin/DB/Sync/MSSQL/SyncLotTimer.java`: реестр команд остановки
+  ТЕКУЩЕГО цикла (`requestStop`/`isStopRequested`/`clearStop`/`unregister`);
+  при запуске таймера команда снимается, при unregister удаляется.
+- `web/syncData.jsp` (stop_mssql): после записи Status=Stop вызывается
+  `SyncLotTimer.requestStop(name)` - текущий цикл выходит сразу.
+- `test/Admin/DB/Sync/MSSQL/SyncLotTimerTest.java`: тесты реестра остановки
+  и таймеров (TestNG - JUnit-классы suite не запускает, прежний тест был
+  мертвым кодом).
+
+### 35.5. Ожидаемый эффект
+
+- Запуск синхронизации: вместо десятков тысяч соединений - одно на фазу;
+  прогон и ЦП сокращаются кратно (соединение - самая дорогая операция
+  цикла).
+- «Остановить» теперь реально останавливает: текущий цикл выходит на
+  ближайшей проверке флага (каждая строка/фаза), таймер выключается,
+  таблица освобождается для повторного запуска.
+- Дашборд и журнал ПСИ перестают сыпать «Conversion failed» по строкам со
+  значением МСК - значение показывается как есть.
+
+### 35.6. Измененные файлы (итерация 15)
+
+- `web/index.jsp`, `web/syncData.jsp`;
+- `src/java/servlets/psijournal/GetPsiJournal.java`;
+- `src/java/Admin/DB/Write/SaveIntoBase.java`;
+- `src/java/Admin/DB/Sync/MSSQL/SyncLots.java`,
+  `src/java/Admin/DB/Sync/MSSQL/LotsRKSyncRun.java`,
+  `src/java/Admin/DB/Sync/MSSQL/SyncLotTimer.java`;
+- `test/Admin/DB/Sync/MSSQL/SyncLotTimerTest.java`;
+- `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.

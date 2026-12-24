@@ -1300,6 +1300,10 @@ public class SyncLots {
         Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 22, "удаление лишних строк из mySQL ("+String.valueOf(Data==null?0:Data.size())+")");
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
         for (Object rec:Data){
+            if (SyncLotTimer.isStopRequested(TableSql)){
+                log_text("DeleteSql "+TableSql+": остановка по команде");
+                break;
+            }
             HashMap temp=(HashMap)rec;
             HashMap usl = new HashMap();
             usl.put("ID", temp.get("ID").toString());
@@ -1348,12 +1352,26 @@ public class SyncLots {
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
         int total=(Data==null?0:Data.size());
         int done=0;
-        for (Object rec:Data){
+        // ИЗМЕНЕНО: ОДНО соединение на весь цикл и проверка команды остановки.
+        // Раньше: update(usl,temp) открывал НОВОЕ соединение (DriverManager,
+        // TCP+авторизация) на КАЖДУЮ строку - десятки тысяч строк = 100% ЦП
+        // на весь прогон; после «Остановить» на странице цикл продолжал
+        // работать до конца (Status=Stop останавливает только новые запуски).
+        java.sql.Connection base=null;
+        boolean interrupted=false;
+        try {
+            base=Connect.getConnection("mySql", null);
+            for (Object rec:Data){
+               if (SyncLotTimer.isStopRequested(TableSql)){
+                   interrupted=true;
+                   log_text("UpdateSql "+TableSql+": остановка по команде, осталось строк "+(total-done));
+                   break;
+               }
                HashMap temp=(HashMap)rec;
                HashMap usl = new HashMap();
                usl.put("ID", temp.get("ID").toString());
             try {
-                t.update(usl, temp);
+                t.update(usl, temp, base);
             } catch (SQLException ex) {
                 sqlError("обновления строк в mySQL " + TableSql, ex);
             }
@@ -1361,6 +1379,16 @@ public class SyncLots {
             done++;
             Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 60+(total>0?done*10/total:10), "обновление mySQL ("+String.valueOf(done)+"/"+String.valueOf(total)+")");
            }
+        } catch (SQLException ex) {
+            sqlError("соединения с mySQL " + TableSql + " (UpdateSql)", ex);
+        } finally {
+            if (base!=null){
+                try { base.close(); } catch (SQLException ignore) {}
+            }
+        }
+        if (interrupted){
+            Admin.DB.Sync.SyncLogHub.logWarn(SyncLogHub.MSSQL, "UpdateSql "+TableSql+": цикл прерван командой остановки ("+String.valueOf(done)+"/"+String.valueOf(total)+")");
+        }
      return result;
     }
     public boolean writeSql(ArrayList Data){
@@ -1370,11 +1398,22 @@ public class SyncLots {
         SaveIntoBase t = new SaveIntoBase("mySql",TableSql);
         int total=(Data==null?0:Data.size());
         int done=0;
+        // ИЗМЕНЕНО: ОДНО соединение на весь цикл и проверка команды остановки
+        // (как в UpdateSql - раньше соединение на каждую строку)
+        java.sql.Connection base=null;
+        boolean interrupted=false;
+        try {
+            base=Connect.getConnection("mySql", null);
            for (Object rec:Data){
+               if (SyncLotTimer.isStopRequested(TableSql)){
+                   interrupted=true;
+                   log_text("writeSql "+TableSql+": остановка по команде, осталось строк "+(total-done));
+                   break;
+               }
                // ДОБАВЛЕНО: построчная обработка ошибок - сбой одной строки
                // не прерывает перенос остальных
                try {
-                   t.insert((HashMap)rec);
+                   t.insert((HashMap)rec, base);
                    ok++;
                } catch (SQLException ex) {
                    fail++;
@@ -1385,8 +1424,16 @@ public class SyncLots {
                done++;
                Admin.DB.Sync.SyncProgress.set(SyncLogHub.MSSQL, TableSql, 25+(total>0?done*35/total:35), "запись в mySQL ("+String.valueOf(done)+"/"+String.valueOf(total)+")");
            }
+        } catch (SQLException ex) {
+            sqlError("соединения с mySQL " + TableSql + " (writeSql)", ex);
+        } finally {
+            if (base!=null){
+                try { base.close(); } catch (SQLException ignore) {}
+            }
+        }
            if (Data!=null && !Data.isEmpty()){
-               log_text("Записано строк в mySQL: "+String.valueOf(ok)+(fail>0?", ошибок: "+String.valueOf(fail):""));
+               log_text("Записано строк в mySQL: "+String.valueOf(ok)+(fail>0?", ошибок: "+String.valueOf(fail):"")
+                       +(interrupted?", прервано командой остановки ("+String.valueOf(done)+"/"+String.valueOf(total)+")":""));
            }
            result=fail==0;
         return result;

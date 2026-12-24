@@ -73,10 +73,26 @@ public class LotsRKSyncRun implements Runnable {
                         ArrayList rq_delete =(ArrayList)Data.get("Delete_RQ");
                         log_text("Удаление строк из таблицы RQ строк "+rq_delete.size());
                         lot.DeleteRQ(rq_delete);
+                        // ДОБАВЛЕНО: команда «Остановить» прерывает ТЕКУЩИЙ цикл
+                        // между фазами (раньше Status=Stop останавливал только
+                        // следующие запуски, цикл десятков тысяч строк дожёвывал
+                        // весь прогон с 100% ЦП)
+                        if (Admin.DB.Sync.MSSQL.SyncLotTimer.isStopRequested(Table)){
+                            stopCycle(lot, "после удаления строк");
+                            return;
+                        }
                         log_text("Добавление строк в таблицу mySQL строк "+d.size());
                         lot.writeSql(d);
+                        if (Admin.DB.Sync.MSSQL.SyncLotTimer.isStopRequested(Table)){
+                            stopCycle(lot, "после записи строк в mySQL");
+                            return;
+                        }
                         log_text("Обновление таблицы mySQL строк "+((ArrayList)Data.get("UPDATE_SQL")).size());
                         lot.UpdateSql((ArrayList)Data.get("UPDATE_SQL"));
+                        if (Admin.DB.Sync.MSSQL.SyncLotTimer.isStopRequested(Table)){
+                            stopCycle(lot, "после обновления строк mySQL");
+                            return;
+                        }
                         Vector rq=Utility.ArrayListToVector((ArrayList)Data.get("RQ"));
                         log_text("Добавление строк в таблицу MSSQL строк "+rq.size());
                         lot.writeMSSQL(rq);
@@ -113,11 +129,42 @@ public class LotsRKSyncRun implements Runnable {
             try {
                 Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Остановка синхронизации "+Table, StringUtils.join(log, "\n"));
                 Sheduler.shutdown();
+                // ДОБАВЛЕНО: таблица изымается из реестра таймеров
+                Admin.DB.Sync.MSSQL.SyncLotTimer.unregister(Table);
             } catch (Throwable ex) {
                 Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex);
             }
 
         }
+    }
+
+    /**
+     * Прерывание текущего цикла по команде остановки («Остановить» на странице):
+     * снимается флаг занятости, выключается планировщик (новые запуски не
+     * выполняются), таблица изымается из реестра таймеров. Статус 100/LastSync
+     * НЕ пишется - синхронизация не завершена, а остановлена.
+     * @param lot - объект синхронизации
+     * @param where - где именно прервано (для лога)
+     */
+    private void stopCycle(SyncLots lot, String where){
+        log_text("Синхронизация "+Table+" прервана командой остановки ("+where+")");
+        Admin.DB.Sync.SyncProgress.done(Admin.DB.Sync.SyncLogHub.MSSQL, Table);
+        try {
+            lot.setWork(false);
+        } catch (Exception ex2) {
+            Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex2);
+        }
+        try {
+            Loging.MS_DB_LOG(lot.getMainServer(), lot.getControlServer(), "Остановка синхронизации "+Table, StringUtils.join(log, "\n"));
+        } catch (Exception ex2) {
+            Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex2);
+        }
+        try {
+            Sheduler.shutdown();
+        } catch (Throwable ex2) {
+            Logger.getLogger(LotsRKSyncRun.class.getName()).log(Level.SEVERE, null, ex2);
+        }
+        Admin.DB.Sync.MSSQL.SyncLotTimer.unregister(Table);
     }
 
     /**

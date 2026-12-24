@@ -392,3 +392,17 @@ Control, указывающей на резервный сервер без та
 - Синхронизация MSSQL: `SyncLotTimer.RunTimer("LotRK")` (веб-кнопка или
   старые сервлеты `SuncLotsRK`, `SyncLotsData`, `SyncMSSQL`).
 - Проверки состояния: действие `test_mssql` веб-интерфейса.
+
+### Остановка и потребление ресурсов (раздел 35 в db_sync_changes.md)
+
+- Построчные циклы записи `writeSql`/`UpdateSql` открывают **одно
+  соединение на цикл** (перегрузка `insert(HashMap, Connection)` в
+  SaveIntoBase; соединение закрывается в finally) - раньше на каждую
+  строку создавалось новое `DriverManager`-соединение (пула нет), что
+  давало 100% ЦП на весь прогон.
+- «Остановить» (stop_mssql) останавливает и **текущий цикл**: после записи
+  `Status=Stop` вызывается `SyncLotTimer.requestStop(name)`, построчные
+  циклы и фазы LotsRKSyncRun проверяют флаг и выходят сразу
+  (`stopCycle`: Work=false, shutdown планировщика, unregister). Статус
+  100/LastSync при прерывании не пишется. Повторный запуск возможен
+  сразу (команда остановки снимается при RunTimer/unregister).

@@ -1302,6 +1302,11 @@
                         data.put("Status", "Stop");
                         data.put("Work", "false");
                         st.update(usl2, data);
+                        // ДОБАВЛЕНО: команда остановки ТЕКУЩЕГО цикла - построчные
+                        // циклы записи (writeSql/UpdateSql/DeleteSql) проверяют
+                        // этот флаг и выходят сразу; без него цикл десятков тысяч
+                        // строк продолжал работать (100% ЦП) до конца прогона
+                        SyncLotTimer.requestStop(name);
                         res = "остановка: статус Stop установлен";
                         stopped++;
                         Loging.MS_DB_LOG(mainS, control, "Остановка синхронизации таблицы " + name + " (" + who + ")",

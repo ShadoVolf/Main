@@ -32,6 +32,40 @@ public class SyncLotTimer {
     /** Реестр активных планировщиков: имя таблицы -> пул (защита от дублей). */
     private static final HashMap<String, ScheduledExecutorService> ACTIVE = new HashMap<String, ScheduledExecutorService>();
     private static final Object LOCK = new Object();
+    /** Команды остановки ТЕКУЩЕГО цикла (кнопка «Остановить»): имя таблицы.
+     *  Статус Stop в synctablesrq останавливает только СЛЕДУЮЩИЕ запуски -
+     *  текущий цикл десятков тысяч строк без этого флага продолжал молотить
+     *  ЦП до самого конца прогона. */
+    private static final HashMap<String, Boolean> STOP_REQUESTED = new HashMap<String, Boolean>();
+
+    /** Команда остановки текущего цикла таблицы (вызывается при stop_mssql). */
+    public static void requestStop(String Table) {
+        synchronized (LOCK) {
+            STOP_REQUESTED.put(Table, Boolean.TRUE);
+        }
+    }
+
+    /** Признак остановки текущего цикла (проверка в построчных циклах записи). */
+    public static boolean isStopRequested(String Table) {
+        synchronized (LOCK) {
+            return STOP_REQUESTED.containsKey(Table);
+        }
+    }
+
+    /** Снять команду остановки (при запуске таймера и после выхода из цикла). */
+    static void clearStop(String Table) {
+        synchronized (LOCK) {
+            STOP_REQUESTED.remove(Table);
+        }
+    }
+
+    /** Изъять планировщик из реестра (задача завершилась/остановилась). */
+    static void unregister(String Table) {
+        synchronized (LOCK) {
+            ACTIVE.remove(Table);
+            STOP_REQUESTED.remove(Table);
+        }
+    }
 
     /**
      * Запуск таймера синхронизации таблицы.
@@ -50,6 +84,7 @@ public class SyncLotTimer {
                 return;
             }
             ACTIVE.remove(Table);
+            STOP_REQUESTED.remove(Table);
         }
          ScheduledExecutorService ses = Executors.newScheduledThreadPool(1);
          ScheduledFuture<?> scheduledFuture;
@@ -107,6 +142,7 @@ public class SyncLotTimer {
                 }
             }
             ACTIVE.clear();
+            STOP_REQUESTED.clear();
         }
     }
 }

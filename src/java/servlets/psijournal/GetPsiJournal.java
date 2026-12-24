@@ -51,7 +51,16 @@ public class GetPsiJournal {
                 temp1.addElement(datatemp.get("MSK").toString());
             }
             
-            temp1.addElement(GetSpcRq.getSpcByID(datatemp.get("Spc").toString()));
+            // ДОБАВЛЕНО: Spc тоже может быть не числовым (значение вместо ID,
+            // как МСК из штрихкода) - lookup только для числа, иначе как есть
+            String spcRaw = datatemp.get("Spc")==null ? "0" : datatemp.get("Spc").toString().trim();
+            boolean spcNum = true;
+            try {
+                Long.parseLong(spcRaw);
+            } catch (NumberFormatException e2) {
+                spcNum = false;
+            }
+            temp1.addElement(spcNum ? GetSpcRq.getSpcByID(spcRaw) : spcRaw);
             temp1.addElement(GetLoginByID.get(datatemp.get("Operator").toString()));
             temp1.addElement(datatemp.get("Dater").toString());
             temp1.addElement(datatemp.get("alln").toString());

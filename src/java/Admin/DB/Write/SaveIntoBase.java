@@ -185,6 +185,25 @@ public class SaveIntoBase extends Connect{
       StringBuilder sql;
         int k;
         try (Connection base = Connect.getConnection(DBType, Server)) {
+            s=insert(Data, base);
+        }
+        return s;
+  }
+  /**
+   * Вставка строки в УЖЕ ОТКРЫТОЕ соединение - для построчных циклов
+   * синхронизации: раньше на каждую строку открывалось новое соединение
+   * (DriverManager.getConnection - TCP+авторизация), десятки тысяч строк
+   * давали 100% ЦП на весь цикл.
+   * @param Data Данные HashMap
+   * @param base открытое соединение с БД
+   * @return TRUE если строка вставлена
+   * @throws SQLException
+   */
+   public boolean insert(HashMap Data, Connection base) throws SQLException{
+      boolean s=false;
+      StringBuilder sql;
+        int k;
+        {
             PreparedStatement st;
             Set gg=Data.keySet();
             Object[] te=gg.toArray();
@@ -217,7 +236,7 @@ public class SaveIntoBase extends Connect{
             }
             st.close();
         }
-        return s; 
+        return s;
   }
    
 /**

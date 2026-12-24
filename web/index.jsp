@@ -103,12 +103,23 @@
         if (v.length() == 0) {
             return "";
         }
+        // psi_journal.MSK хранит и ID МСК (число), и значение МСК из скана
+        // штрихкода ('126-215-25' - не ID): lookup в MSSQL только для числа,
+        // иначе MSSQL отвечает "Conversion failed ... to data type int",
+        // значение выводится как есть (то же правило - в GetPsiJournal/GetUgolTable)
+        boolean numeric = false;
         try {
-            String nm = GetMskByID.getMsk(v);
-            if (nm != null && nm.trim().length() > 0) {
-                return nm.trim();
-            }
-        } catch (Exception ignored) { }
+            Long.parseLong(v);
+            numeric = true;
+        } catch (NumberFormatException ignored) { }
+        if (numeric) {
+            try {
+                String nm = GetMskByID.getMsk(v);
+                if (nm != null && nm.trim().length() > 0) {
+                    return nm.trim();
+                }
+            } catch (Exception ignored) { }
+        }
         return v;
     }
 
