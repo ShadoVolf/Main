@@ -47,26 +47,40 @@ public class Server_Options {
        }
      IP=data.get("IP").toString();
      Port=data.get("Port").toString();
+     // База данных по умолчанию определяется ролью сервера; ниже может быть
+     // переопределена ключом Schema_Override (см. комментарий в ветке mySql)
+     String schema;
      if (Type.equals("mySql") || Type.equals("MariaDB")){
            switch (data.get("Role").toString()) {
                case "Master":
                case "Slave":
-                   DATABASE="coordinator";
+                   schema="coordinator";
                    break;
                case "Control":
-                   DATABASE="control";
+                   schema="control";
                    break;
                case "mySql_SHEMA":
-                 DATABASE="information_schema";
+                 schema="information_schema";
                  break;
                default:
-                   DATABASE="";
+                   schema="";
                    break;
+           }
+           // ДОБАВЛЕНО: явное указание схемы БД в HashMap сервера (ключ
+           // Schema_Override). Используется BDService.resolveTableLocation,
+           // когда управляющая таблица (slave_servers_list, bd_sync_tables,
+           // synctablesrq, журналы) найдена не в БД, назначенной роли сервера,
+           // а в другой БД того же сервера. Обычные строки ServerList такого
+           // ключа не содержат - поведение соединений не меняется.
+           Object schemaOverride=data.get("Schema_Override");
+           if (schemaOverride!=null && schemaOverride.toString().trim().length()>0){
+               schema=schemaOverride.toString().trim();
            }
      }
      else {
-        DATABASE="RqSql";  
+        schema="RqSql";
      }
+     DATABASE=schema;
      
      USER=data.get("Login").toString();
      Password=data.get("Password").toString();

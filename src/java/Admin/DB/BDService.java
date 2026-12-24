@@ -59,6 +59,140 @@ public class BDService extends Connect{
     }
 
     /**
+     * Результат поиска управляющей таблицы: фактическое имя таблицы (с учетом
+     * регистра, как в БД) и HashMap сервера для подключения (может отличаться
+     * от исходного ключом Schema_Override, если таблица найдена в другой БД
+     * того же сервера). location - человекочитаемое описание, где найдена.
+     */
+    public static class TableLocation {
+        public final String table;
+        public final HashMap server;
+        public final String location;
+        public TableLocation(String table, HashMap server, String location){
+            this.table=table;
+            this.server=server;
+            this.location=location;
+        }
+    }
+
+    /**
+     * Определяет фактическое расположение управляющей таблицы синхронизации
+     * (slave_servers_list, bd_sync_tables, synctablesrq, журналы) на сервере.
+     * Управляющие таблицы должны лежать в БД control контрольного сервера
+     * (роль Control -> БД control в Server_Options), но на практике они могут
+     * быть созданы в другом регистре или в другой БД того же сервера
+     * (например coordinator) - тогда чтение/запись по имени из роли падало
+     * "Table 'control.slave_servers_list' doesn't exist" (ошибка 1146), хотя
+     * таблица существует и доступна. Поиск:
+     *   1) SHOW TABLES текущей БД соединения без учета регистра (прежнее
+     *      поведение realTableName в syncData.jsp);
+     *   2) information_schema.TABLES по всем доступным БД того же сервера
+     *      (кроме системных), предпочтение текущей БД; для найденной в другой
+     *      БД возвращается клон HashMap сервера с Schema_Override (ключ
+     *      обрабатывается в Server_Options).
+     * Только для mySql (управляющие таблицы синхронизации всегда в mySQL).
+     * @param wanted ожидаемое имя таблицы
+     * @param server сервер HashMap (как для Connect.getConnection), допустимо null - сервер по умолчанию
+     * @param diag   StringBuilder для диагностики (что проверялось), допустимо null
+     * @return TableLocation или null, если таблица не найдена (diag объясняет, где искали)
+     */
+    public static TableLocation resolveTableLocation(String wanted, HashMap server, StringBuilder diag){
+        if (wanted==null || wanted.trim().length()==0){
+            return null;
+        }
+        String where=(server==null || server.get("IP")==null) ? "сервер по умолчанию" : "сервер "+server.get("IP");
+        // 1) текущая БД соединения: SHOW TABLES без учета регистра
+        try {
+            Connection base=Connect.getConnection("mySql", server);
+            try {
+                Statement st=base.createStatement();
+                try {
+                    ResultSet rs=st.executeQuery("SHOW TABLES");
+                    try {
+                        while (rs.next()){
+                            String name=rs.getString(1);
+                            if (name!=null && name.equalsIgnoreCase(wanted)){
+                                if (diag!=null) diag.append("SHOW TABLES (").append(where).append("): найдена ").append(name);
+                                return new TableLocation(name, server, where+", текущая БД");
+                            }
+                        }
+                    } finally {
+                        rs.close();
+                    }
+                } finally {
+                    st.close();
+                }
+            } finally {
+                base.close();
+            }
+            if (diag!=null) diag.append("SHOW TABLES (").append(where).append("): в текущей БД не найдена;");
+        } catch (Throwable exShow) {
+            if (diag!=null) diag.append("SHOW TABLES (").append(where).append("): ошибка ").append(exShow.toString()).append(";");
+        }
+        // 2) все доступные БД того же сервера через information_schema
+        String safe=wanted.replace("'", "''").toLowerCase();
+        try {
+            Connection base=Connect.getConnection("mySql", server);
+            try {
+                Statement st=base.createStatement();
+                try {
+                    ResultSet rs=st.executeQuery(
+                          "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES"
+                        + " WHERE LOWER(TABLE_NAME) = '" + safe + "'"
+                        + " AND TABLE_SCHEMA NOT IN ('information_schema','mysql','performance_schema','sys')"
+                        + " ORDER BY CASE WHEN TABLE_SCHEMA = DATABASE() THEN 0 ELSE 1 END, TABLE_SCHEMA"
+                        + " LIMIT 1");
+                    try {
+                        if (rs.next()){
+                            String schema=rs.getString(1);
+                            String name=rs.getString(2);
+                            // клон сервера с переопределением БД; server==null
+                            // (сервер по умолчанию) - клонируем настройки из
+                            // NPK2ServerConstants, чтобы сохранить IP/логин
+                            HashMap alt=new HashMap();
+                            if (server!=null){
+                                alt.putAll(server);
+                            }
+                            else {
+                                alt.putAll(NPK2ServerConstants.MYSQL_Main_Server);
+                            }
+                            alt.put("Schema_Override", schema);
+                            if (diag!=null) diag.append(" information_schema (").append(where).append("): найдена в БД ").append(schema).append(" как ").append(name);
+                            return new TableLocation(name, alt, where+", БД "+schema);
+                        }
+                    } finally {
+                        rs.close();
+                    }
+                } finally {
+                    st.close();
+                }
+            } finally {
+                base.close();
+            }
+            if (diag!=null) diag.append(" information_schema (").append(where).append("): ни в одной доступной БД не найдена");
+        } catch (Throwable exInfo) {
+            if (diag!=null) diag.append(" information_schema (").append(where).append("): ошибка ").append(exInfo.toString());
+        }
+        return null;
+    }
+
+    /**
+     * Находит управляющую таблицу (resolveTableLocation) и при отсутствии
+     * выбрасывает SQLException с диагностикой, где искали. Используется всеми
+     * методами работы с slave_servers_list: раньше при отсутствии таблицы в
+     * БД control (создана в другой БД/регистре) вызывающий код получал
+     * "Table 'control.slave_servers_list' doesn't exist" без указания причины.
+     */
+    private static TableLocation locateControlTable(String wanted, HashMap server) throws SQLException {
+        StringBuilder diag=new StringBuilder();
+        TableLocation loc=resolveTableLocation(wanted, server, diag);
+        if (loc==null){
+            throw new SQLException("Управляющая таблица "+wanted+" не найдена на сервере: "+diag.toString());
+        }
+        return loc;
+    }
+
+    /**
      * Сбрасывает флаг занятости таблицы (Work=0) после сбоя синхронизации.
      * В старой версии при ошибке статусы не снимались - таблица оставалась
      * "Work=1" и блокировала последующие синхронизации до ручного
@@ -90,14 +224,17 @@ public class BDService extends Connect{
      */
     
     public void setServerSyncData(HashMap ControlServer, HashMap SlaveServer, String Status, String Time){
-        SaveIntoBase st= new SaveIntoBase("mySql","slave_servers_list",ControlServer);
-        HashMap usl = new HashMap();
-        usl.put("Name", SlaveServer.get("IP").toString());
-        HashMap data = new HashMap();
-        data.put("Sync_Status", Status);
-        data.put("Last_Sync_Time", ServerDate.getDB_STR());
-        data.put("Sync_Time", Time);
         try {
+            // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД) - раньше
+            // при отсутствии slave_servers_list в БД control update падал 1146
+            TableLocation loc=locateControlTable("slave_servers_list", ControlServer);
+            SaveIntoBase st= new SaveIntoBase("mySql",loc.table,loc.server);
+            HashMap usl = new HashMap();
+            usl.put("Name", SlaveServer.get("IP").toString());
+            HashMap data = new HashMap();
+            data.put("Sync_Status", Status);
+            data.put("Last_Sync_Time", ServerDate.getDB_STR());
+            data.put("Sync_Time", Time);
             st.update(usl, data);
         } catch (SQLException ex) {
             Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
@@ -935,14 +1072,16 @@ public class BDService extends Connect{
      */
     public String getServerSyncStatus(HashMap ControlServer, HashMap SlaveServer){
        String result = null;
-          GetElementByID t= new GetElementByID("mySql","slave_servers_list",ControlServer);
-          HashMap usl= new HashMap();
-          usl.put("IP", SlaveServer.get("IP").toString());
         try {
+            // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД)
+            TableLocation loc=locateControlTable("slave_servers_list", ControlServer);
+            GetElementByID t= new GetElementByID("mySql",loc.table,loc.server);
+            HashMap usl= new HashMap();
+            usl.put("IP", SlaveServer.get("IP").toString());
             result=t.get(usl, "Sync");
         } catch (SQLException ex) {
             Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
-        } 
+        }
         return result;
     }
     /**
@@ -952,7 +1091,6 @@ public class BDService extends Connect{
      * @param Work Устанавливаемый статус true сервер находится в работе false пауза
      */
        public void setServerWorkStatus(HashMap ControlServer, HashMap SlaveServer, boolean Work){
-        SaveIntoBase st= new SaveIntoBase("mySql","slave_servers_list",ControlServer);
         HashMap usl = new HashMap();
         usl.put("Name", SlaveServer.get("IP").toString());
         HashMap data = new HashMap();
@@ -965,6 +1103,9 @@ public class BDService extends Connect{
               }
         data.put("Work", work);
         try {
+            // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД)
+            TableLocation loc=locateControlTable("slave_servers_list", ControlServer);
+            SaveIntoBase st= new SaveIntoBase("mySql",loc.table,loc.server);
             st.update(usl, data);
         } catch (SQLException ex) {
             Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
@@ -978,17 +1119,19 @@ public class BDService extends Connect{
         */
       public boolean getServerWorkStatus(HashMap ControlServer, HashMap SlaveServer){
           boolean result = false;
-          GetElementByID t= new GetElementByID("mySql","slave_servers_list",ControlServer);
-          HashMap usl= new HashMap();
-          usl.put("IP", SlaveServer.get("IP").toString());
         try {
+            // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД)
+            TableLocation loc=locateControlTable("slave_servers_list", ControlServer);
+            GetElementByID t= new GetElementByID("mySql",loc.table,loc.server);
+            HashMap usl= new HashMap();
+            usl.put("IP", SlaveServer.get("IP").toString());
             result=t.get(usl, "Work").equals("1");
         } catch (SQLException ex) {
             Logger.getLogger(BDService.class.getName()).log(Level.SEVERE, null, ex);
         }
           
           return result;
-      } 
+      }
     /**
      * 
      * @param CurrentTable - данные на таблицу в формате bd_sync_tables
@@ -1182,7 +1325,12 @@ public class BDService extends Connect{
      */
     public ArrayList getSaveTableNames(HashMap ControlServer) throws SQLException{
         ArrayList result;
-        GetElementsArray t = new GetElementsArray("mySql","BD_Sync_Tables", ControlServer);
+        // ИЗМЕНЕНО: имя через резолвер (фактический регистр/БД). Раньше здесь
+        // жестко "BD_Sync_Tables" - на Linux-MySQL (lower_case_table_names=0)
+        // при таблице bd_sync_tables (в таком регистре ее создает
+        // CreateTableIfNotExist) чтение падало 1146 в конце цикла репликации
+        TableLocation loc=locateControlTable("bd_sync_tables", ControlServer);
+        GetElementsArray t = new GetElementsArray("mySql",loc.table, loc.server);
         HashMap usl = new HashMap();
         usl.put("Sort", "ID");
         usl.put("Sync", "1");
@@ -1200,7 +1348,10 @@ public class BDService extends Connect{
      */
     public HashMap getServerTimer(HashMap server, HashMap ControlServer) throws SQLException{
         HashMap result= new HashMap();
-        GetElementByID t =new GetElementByID("mySql","slave_servers_list",ControlServer);
+        // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД) - при
+        // отсутствии slave_servers_list в БД control getRowHash падал 1146
+        TableLocation loc=locateControlTable("slave_servers_list", ControlServer);
+        GetElementByID t =new GetElementByID("mySql",loc.table,loc.server);
         result=t.getRowHash(server.get("ID").toString(),"ServerList_ID", null);
         if (result.isEmpty()){
             result.put("Sync", "Stop");
@@ -1210,7 +1361,7 @@ public class BDService extends Connect{
             result.put("Sync_Timer", "24");
             result.put("Start_Time", "02:00");
             result.put("Work", "0");
-            SaveIntoBase saveIntoBase = new SaveIntoBase("mySql","slave_servers_list",ControlServer);
+            SaveIntoBase saveIntoBase = new SaveIntoBase("mySql",loc.table,loc.server);
             saveIntoBase.insert(result);
         }   
         return result;

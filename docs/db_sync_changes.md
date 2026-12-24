@@ -1180,3 +1180,103 @@ syncData.jsp проверены компиляцией (scripts/jsp_check.py) - 
 - `web/syncData.jsp` - normalizeServerColumns + сбор результатов по всем
   серверам, общий статус = минимальный;
 - `docs/db_sync_changes.md` - этот раздел.
+
+## 32. slave_servers_list: чтение/запись управляющих таблиц по фактическому расположению - устранение "Table 'control.slave_servers_list' doesn't exist" (2026-12-24)
+
+### 32.1. Симптом
+
+На странице «Синхронизация БД» в блоке «Резервные серверы
+(slave_servers_list)» вместо списка серверов отображается строка ошибки:
+
+    Ошибка чтения slave_servers_list: java.sql.SQLSyntaxErrorException:
+    (conn=86494) Table 'control.slave_servers_list' doesn't exist
+
+При этом таблица в БД существует и доступна для чтения/записи (проверено
+вручную под тем же пользователем MySQL).
+
+### 32.2. Причина
+
+Управляющие таблицы синхронизации (`slave_servers_list`, `bd_sync_tables`,
+`synctablesrq`, журналы) ищутся ТОЛЬКО в БД, назначенной роли сервера
+(`Server_Options`: Role=Control -> БД `control`). На Linux-MySQL
+(`lower_case_table_names=0`) имена таблиц регистрозависимы, а сами таблицы
+могут находиться в другой БД того же сервера (например `coordinator`) -
+исторически созданные инсталляции, перенос БД, создание таблиц из скриптов.
+`SHOW TABLES` в БД `control` такую таблицу не возвращает, прежний
+`realTableName` в syncData.jsp молча подставлял исходное имя в нижнем
+регистре, и запрос падал ошибкой 1146 - без указания, где таблицу искали.
+
+Тот же строгий поиск «БД control + точное имя» использовали и рабочие
+методы репликации в `BDService` (getServerTimer, getServerSyncStatus,
+getServerWorkStatus, setServerSyncData, setServerWorkStatus) и сервлет
+`DB_mySQL_SYNC_STOP` - из-за этого могла ломаться и сама репликация,
+а не только страница.
+
+### 32.3. Что изменено
+
+- `src/java/Admin/DB/BDService.java`:
+  - новый вложенный класс `TableLocation` (имя таблицы с фактическим
+    регистром + HashMap сервера для подключения + описание, где найдена);
+  - новый статический метод `resolveTableLocation(wanted, server, diag)`:
+    1) `SHOW TABLES` текущей БД соединения без учета регистра (прежнее
+       поведение `realTableName`);
+    2) если не найдена - `information_schema.TABLES` по всем доступным БД
+       ТОГО ЖЕ сервера (кроме системных `information_schema`, `mysql`,
+       `performance_schema`, `sys`), предпочтение текущей БД; для найденной
+       в другой БД возвращается клон HashMap сервера с ключом
+       `Schema_Override`;
+    3) если таблицы нет нигде на сервере - вызываемый код получает
+       SQLException с диагностикой поиска (какой сервер/БД проверялись,
+       какие ошибки) вместо голого 1146;
+  - все 5 методов работы со `slave_servers_list` (getServerTimer,
+    getServerSyncStatus, getServerWorkStatus, setServerSyncData,
+    setServerWorkStatus) и хелпер `locateControlTable` - чтение/запись
+    через найденное расположение;
+  - getSaveTableNames - чтение `bd_sync_tables` через резолвер: раньше
+    здесь жестко "BD_Sync_Tables" - имя в регистре, отличном от того,
+    в котором CreateTableIfNotExist создает таблицу (`bd_sync_tables`),
+    на Linux-MySQL (lower_case_table_names=0) чтение падало 1146 В КОНЦЕ
+    цикла репликации (getServerSyncStatusValue из DB_SYNC_SERVER).
+- `src/java/Admin/Servers/Server_Options.java`: ключ `Schema_Override` в
+  HashMap сервера переопределяет БД, назначенную роли (обычные строки
+  ServerList такого ключа не содержат - поведение соединений не меняется).
+- `src/java/servlets/service/DB/Servlet/DB_mySQL_SYNC_STOP.java`:
+  остановка репликации через `resolveTableLocation`.
+- `web/syncData.jsp`: вместо `realTableName` - хелперы `controlReader` /
+  `controlWriter` (18 мест чтения/записи `slave_servers_list`,
+  `synctablesrq`, `bd_sync_tables`, журналов): чтение/запись идут в
+  фактическое расположение таблицы; если таблицы нет на сервере, строка
+  ошибки в интерфейсе содержит диагноз («таблица не найдена на
+  контрольном сервере: SHOW TABLES ... не найдена; information_schema ...
+  ни в одной доступной БД не найдена»), а не ошибку 1146.
+- `dist/Main.war`, `build/web/WEB-INF/classes` - пересобраны (BDService,
+  BDService$TableLocation, Server_Options, DB_mySQL_SYNC_STOP,
+  syncData.jsp).
+
+### 32.4. Ограничения
+
+- Резолвер работает в пределах ОДНОГО сервера (того, что в строке
+  Role=Control таблицы ServerList). Если строка Control указывает на
+  другой сервер, а таблица лежит на основном - на странице появится
+  диагностика с адресом опрашиваемого сервера: строку Role=Control в
+  ServerList нужно исправить (перенос таблицы за сервером не выполняется
+  намеренно: состояние репликации должно быть согласовано между страницей
+  и циклом DB_SYNC_SERVER).
+- Запись настроек (save_mysql_settings, stop_mysql, save_mysql_table) идет
+  в ту же найденную таблицу, которую читает страница и цикл репликации -
+  расхождения состояния не возникает.
+
+### 32.5. Измененные файлы (итерация 12)
+
+- `src/java/Admin/DB/BDService.java` - TableLocation, resolveTableLocation,
+  locateControlTable; 5 методов slave_servers_list и getSaveTableNames
+  через резолвер;
+- `src/java/Admin/Servers/Server_Options.java` - поддержка Schema_Override;
+- `src/java/servlets/service/DB/Servlet/DB_mySQL_SYNC_STOP.java` - резолвер;
+- `web/syncData.jsp` - controlReader/controlWriter вместо realTableName;
+- `test/Admin/Servers/Server_OptionsTest.java` - 4 теста Schema_Override
+  (URL без ключа / с ключом / пустой ключ / другая роль);
+- `test/Admin/DB/BDServiceResolveTest.java` - 2 теста resolveTableLocation
+  (пустое имя -> null; недоступный сервер -> управляемый возврат с
+  диагностикой, без зависаний);
+- `docs/db_sync_changes.md` - этот раздел.

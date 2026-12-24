@@ -145,47 +145,45 @@
     }
 
     /* ------------------------------------------------------------------
-       Реальное имя таблицы на контрольном сервере с учётом регистра.
-       MySQL на Linux чувствителен к регистру имён таблиц: если таблица
-       создана как SyncTablesRQ / BD_Sync_Tables, чтение по имени в нижнем
-       регистре падает ("table doesn't exist") и в веб-интерфейсе вместо
-       списка таблиц показывалась ОДНА строка с ошибкой - выглядело как
-       "таблицы есть, но свёрнуты в строку". Метод ищет имя без учёта
-       регистра через SHOW TABLES и возвращает фактическое имя (или
-       исходное, если не найдено/ошибка).
+       Расположение управляющих таблиц на контрольном сервере. Управляющие
+       таблицы (slave_servers_list, synctablesrq, bd_sync_tables, журналы)
+       должны лежать в БД control, но на практике встречаются в другом
+       регистре или в другой БД того же сервера - тогда чтение по имени
+       из роли падало "Table 'control.slave_servers_list' doesn't exist"
+       (1146), хотя таблица существует и доступна (пользователь видит её
+       в другой БД). Поиск выполняет BDService.resolveTableLocation:
+       1) SHOW TABLES текущей БД без учета регистра (прежнее поведение
+          удаленного отсюда метода realTableName);
+       2) information_schema.TABLES по всем доступным БД того же сервера
+          (кроме системных), предпочтение текущей БД.
+       Если таблицы нет нигде на сервере - SQLException с диагностикой
+       поиска (где искали, какие ошибки), вместо голой ошибки 1146.
        ------------------------------------------------------------------ */
-    private static String realTableName(String wanted, HashMap control) {
-        if (wanted == null || wanted.length() == 0) return wanted == null ? "" : wanted;
-        try {
-            java.sql.Connection base = Admin.DB.Connect.Connect.getConnection("mySql", control);
-            try {
-                java.sql.Statement st = base.createStatement();
-                java.sql.ResultSet rs = st.executeQuery("SHOW TABLES");
-                try {
-                    while (rs.next()) {
-                        String name = rs.getString(1);
-                        if (name != null && name.equalsIgnoreCase(wanted)) {
-                            return name;
-                        }
-                    }
-                } finally {
-                    rs.close();
-                    st.close();
-                }
-            } finally {
-                base.close();
-            }
-        } catch (Throwable t) {
-            /* недоступно - используем исходное имя (прежнее поведение) */
+    private static GetElementsArray controlReader(String wanted, HashMap control) throws java.sql.SQLException {
+        StringBuilder diag = new StringBuilder();
+        BDService.TableLocation loc = BDService.resolveTableLocation(wanted, control, diag);
+        if (loc == null) {
+            throw new java.sql.SQLException("таблица " + wanted + " не найдена на контрольном сервере: " + diag.toString());
         }
-        return wanted;
+        return new GetElementsArray("mySql", loc.table, loc.server);
+    }
+
+    /* то же для записи (SaveIntoBase): сохранение настроек должно идти в ту
+       же таблицу, которую читают страница и цикл репликации */
+    private static SaveIntoBase controlWriter(String wanted, HashMap control) throws java.sql.SQLException {
+        StringBuilder diag = new StringBuilder();
+        BDService.TableLocation loc = BDService.resolveTableLocation(wanted, control, diag);
+        if (loc == null) {
+            throw new java.sql.SQLException("таблица " + wanted + " не найдена на контрольном сервере: " + diag.toString());
+        }
+        return new SaveIntoBase("mySql", loc.table, loc.server);
     }
 
     /* MAX(ID) постоянного журнала БД (0 - журнал пуст/недоступен).
        Используется как метка очистки для кнопки «Очистить журнал». */
     private static long maxLogID(String table, HashMap control) {
         try {
-            GetElementsArray t = new GetElementsArray("mySql", realTableName(table, control), control);
+            GetElementsArray t = controlReader(table, control);
             HashMap usl = new HashMap();
             usl.put("Sort", "ID");
             usl.put("SortWay", "DESC");
@@ -207,7 +205,7 @@
     private static void appendLog(StringBuilder j, String table, HashMap control, int limit, long afterId) {
         j.append("[");
         try {
-            GetElementsArray t = new GetElementsArray("mySql", realTableName(table, control), control);
+            GetElementsArray t = controlReader(table, control);
             HashMap usl = new HashMap();
             usl.put("Sort", "ID");
             usl.put("SortWay", "DESC");
@@ -421,7 +419,7 @@
             }
             int run = 0, work = 0, total = 0;
             try {
-                GetElementsArray t = new GetElementsArray("mySql", realTableName("slave_servers_list", control), control);
+                GetElementsArray t = controlReader("slave_servers_list", control);
                 ArrayList rows = t.GetArray(null, null, 0, 0);
                 total = rows.size();
                 for (int i = 0; i < rows.size(); i++) {
@@ -567,7 +565,7 @@
 
             j.append(",\"slaves\":[");
             try {
-                GetElementsArray t = new GetElementsArray("mySql", realTableName("slave_servers_list", control), control);
+                GetElementsArray t = controlReader("slave_servers_list", control);
                 ArrayList rows = t.GetArray(null, null, 0, 0);
                 for (int i = 0; i < rows.size(); i++) {
                     HashMap r = (HashMap) rows.get(i);
@@ -592,7 +590,7 @@
                 /* реальное имя таблицы (регистр важен на Linux-MySQL):
                    раньше при ошибке чтения весь список таблиц превращался
                    в одну строку с ошибкой - "таблицы свёрнуты в строку" */
-                GetElementsArray t2 = new GetElementsArray("mySql", realTableName("synctablesrq", control), control);
+                GetElementsArray t2 = controlReader("synctablesrq", control);
                 tableRows = t2.GetArray(null, null, 0, 0);
                 for (int i = 0; i < tableRows.size(); i++) {
                     HashMap r = (HashMap) tableRows.get(i);
@@ -614,7 +612,7 @@
             /* таблицы репликации mySQL (bd_sync_tables) - управление Sync/Force/SyncType */
             j.append(",\"mytables\":[");
             try {
-                GetElementsArray t3 = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
+                GetElementsArray t3 = controlReader("bd_sync_tables", control);
                 HashMap uslMy = new HashMap();
                 uslMy.put("Sort", "ID");
                 ArrayList myRows = t3.GetArray(uslMy, null, 0, 0);
@@ -773,7 +771,7 @@
             }
             ArrayList tableRows = new ArrayList();
             try {
-                GetElementsArray t = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
+                GetElementsArray t = controlReader("bd_sync_tables", control);
                 HashMap usl = new HashMap();
                 usl.put("Sort", "ID");
                 tableRows = t.GetArray(usl, null, 0, 0);
@@ -1030,14 +1028,14 @@
             }
             try {
                 /* таблица должна существовать в synctablesrq */
-                GetElementsArray tg = new GetElementsArray("mySql", realTableName("synctablesrq", control), control);
+                GetElementsArray tg = controlReader("synctablesrq", control);
                 HashMap uslChk = new HashMap();
                 uslChk.put("Name", tableParam);
                 if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
                     out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в synctablesrq\"}");
                     return;
                 }
-                SaveIntoBase st = new SaveIntoBase("mySql", realTableName("synctablesrq", control), control);
+                SaveIntoBase st = controlWriter("synctablesrq", control);
                 HashMap usl = new HashMap();
                 usl.put("Name", tableParam);
                 HashMap data = new HashMap();
@@ -1083,7 +1081,7 @@
             }
             try {
                 /* таблица должна существовать в bd_sync_tables */
-                GetElementsArray tg = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
+                GetElementsArray tg = controlReader("bd_sync_tables", control);
                 HashMap uslChk = new HashMap();
                 uslChk.put("Table_Name", tableParam);
                 if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
@@ -1093,7 +1091,7 @@
                 /* запись напрямую через SaveIntoBase (как в save_table_settings):
                    у BDService нет конструктора без аргументов, а действие должно
                    компилироваться на Tomcat без зависимости от новых Java-классов */
-                SaveIntoBase stSync = new SaveIntoBase("mySql", realTableName("bd_sync_tables", control), control);
+                SaveIntoBase stSync = controlWriter("bd_sync_tables", control);
                 HashMap uslUpd = new HashMap();
                 uslUpd.put("Table_Name", tableParam);
                 HashMap dataUpd = new HashMap();
@@ -1148,14 +1146,14 @@
                 return;
             }
             try {
-                GetElementsArray tg = new GetElementsArray("mySql", realTableName("bd_sync_tables", control), control);
+                GetElementsArray tg = controlReader("bd_sync_tables", control);
                 HashMap uslChk = new HashMap();
                 uslChk.put("Table_Name", tableParam);
                 if (tg.GetArray(uslChk, null, 0, 1).isEmpty()) {
                     out.print("{\"ok\":false,\"message\":\"Таблица " + jesc(tableParam) + " не найдена в bd_sync_tables\"}");
                     return;
                 }
-                SaveIntoBase stForce = new SaveIntoBase("mySql", realTableName("bd_sync_tables", control), control);
+                SaveIntoBase stForce = controlWriter("bd_sync_tables", control);
                 HashMap uslFrc = new HashMap();
                 uslFrc.put("Table_Name", tableParam);
                 HashMap dataFrc = new HashMap();
@@ -1199,7 +1197,7 @@
                     out.print("{\"ok\":false,\"message\":\"Время запуска должно быть в формате ЧЧ:мм (например 03:00)\"}");
                     return;
                 }
-                SaveIntoBase st = new SaveIntoBase("mySql", realTableName("slave_servers_list", control), control);
+                SaveIntoBase st = controlWriter("slave_servers_list", control);
                 HashMap usl = new HashMap();
                 usl.put("IP", ipParam);
                 HashMap data = new HashMap();
@@ -1230,7 +1228,7 @@
         /* ---- остановка синхронизации mySQL ---- */
         if (action.equals("stop_mysql")) {
             try {
-                SaveIntoBase st = new SaveIntoBase("mySql", realTableName("slave_servers_list", control), control);
+                SaveIntoBase st = controlWriter("slave_servers_list", control);
                 HashMap data = new HashMap();
                 data.put("Sync", "Stop");
                 data.put("Work", "0");
@@ -1251,7 +1249,7 @@
             if (tableParam.length() == 0) tableParam = "all";
             ArrayList targets = new ArrayList();
             try {
-                GetElementsArray t = new GetElementsArray("mySql", realTableName("synctablesrq", control), control);
+                GetElementsArray t = controlReader("synctablesrq", control);
                 ArrayList rows = t.GetArray(null, null, 0, 0);
                 for (int i = 0; i < rows.size(); i++) {
                     HashMap r = (HashMap) rows.get(i);
@@ -1276,7 +1274,7 @@
                 String name = (String) targets.get(i);
                 String res;
                 try {
-                    GetElementsArray tg = new GetElementsArray("mySql", realTableName("synctablesrq", control), control);
+                    GetElementsArray tg = controlReader("synctablesrq", control);
                     HashMap usl = new HashMap();
                     usl.put("Name", name);
                     ArrayList rows = tg.GetArray(usl, null, 0, 1);
@@ -1297,7 +1295,7 @@
                                     "Команда выдана со страницы «Синхронизация БД».");
                         }
                     } else {
-                        SaveIntoBase st = new SaveIntoBase("mySql", realTableName("synctablesrq", control), control);
+                        SaveIntoBase st = controlWriter("synctablesrq", control);
                         HashMap usl2 = new HashMap();
                         usl2.put("Name", name);
                         HashMap data = new HashMap();

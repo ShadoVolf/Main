@@ -50,7 +50,14 @@ public class DB_mySQL_SYNC_STOP extends HttpServlet {
             HashMap serv=sr.getMYSQLServers();
             HashMap ControlServer=(HashMap)serv.get("Control");
             HashMap Control=(HashMap)ControlServer.get("Server");
-            SaveIntoBase st = new SaveIntoBase("mySql","slave_servers_list",Control);
+            // ДОБАВЛЕНО: фактическое расположение таблицы (регистр/БД) - раньше
+            // при отсутствии slave_servers_list в БД control UpdatePR падал 1146
+            Admin.DB.BDService.TableLocation loc=Admin.DB.BDService.resolveTableLocation("slave_servers_list", Control, null);
+            if (loc==null){
+                throw new SQLException("Управляющая таблица slave_servers_list не найдена на контрольном сервере "
+                        +(Control==null||Control.get("IP")==null?"":Control.get("IP").toString()));
+            }
+            SaveIntoBase st = new SaveIntoBase("mySql",loc.table,loc.server);
             HashMap Data = new HashMap();
             Data.put("Sync", "Stop");
             Data.put("Work", "0");
