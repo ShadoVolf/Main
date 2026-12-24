@@ -351,6 +351,17 @@ public class SyncLots {
        log_text("Время проверки "+String.valueOf(stop));
        return result;
    }
+   /**
+    * Нормализация типа синхронизации из колонки Sync_Type (synctablesrq):
+    * NULL/пусто = "" - штатный инкрементальный режим (не "Full", не "Add"),
+    * ветка выбирается по статусу синхронизации. Раньше пустая колонка давала
+    * NullPointerException в SyncLotsRun.run (все таблицы кроме LotRK).
+    * @param raw значение Sync_Type из строки synctablesrq (может быть null)
+    * @return "Full", "Add" или "" (инкрементальный)
+    */
+   public static String normalizeSyncType(Object raw){
+       return raw==null ? "" : raw.toString().trim();
+   }
   /**
    * Выводить основной и контролный сервера mysql
    */
@@ -390,6 +401,11 @@ public class SyncLots {
    
  
    public ArrayList AddRowIndex(String TableName, HashMap CurrentTable, String syncType) throws SQLException{
+       // ДОБАВЛЕНО: пустой/null тип синхронизации = штатный инкрементальный
+       // режим (Sync_Type в synctablesrq у большинства таблиц не заполнен)
+       if (syncType==null){
+           syncType="";
+       }
        BDService db= new BDService("mySql");
    log_text("Начата синхронизация таблицы MSSQL "+CurrentTable.get("Name").toString()+"   "+ServerDate.getDB_STR());
    Admin.DB.Sync.SyncProgress.start(SyncLogHub.MSSQL, TableName, "проверка статуса синхронизации");

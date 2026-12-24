@@ -1559,3 +1559,67 @@ MSSQL отвергал его (колонка `мск` - INT). До раздел
   `src/java/Admin/DB/Sync/MSSQL/SyncLotTimer.java`;
 - `test/Admin/DB/Sync/MSSQL/SyncLotTimerTest.java`;
 - `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.
+
+## 36. NPE синхронизации всех таблиц MSSQL кроме LotRK (2026-12-24)
+
+### 36.1. Симптом
+
+Каждый тик таймера: `resonatorType_RQ`, `nomeklatura_rk`, `msk_rk`,
+`Извещение` -
+
+    Проверяем статус синхронизации
+    Статус 100 Строк mySQL 135.0 Строк MSSQL 135.0
+    Время проверки 39
+    ОШИБКА синхронизации resonatorType_RQ: java.lang.NullPointerException
+    at Admin.DB.Sync.MSSQL.SyncLotsRun.run(SyncLotsRun.java:44)
+
+Проверка состояния выполнялась (статус, число строк с обеих сторон),
+затем падение - сама синхронизация не начиналась никогда. LotRK -
+единственная таблица без ошибки.
+
+### 36.2. Причина
+
+`SyncLotsRun.run` (маршрут всех таблиц кроме LotRK) передавал в
+`AddRowIndex` тип синхронизации напрямую из строки synctablesrq:
+
+    log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString());
+
+Колонка `Sync_Type` заполнена только у строки LotRK; у остальных таблиц
+она NULL, `get("Sync_Type")` возвращал null, `.toString()` -
+NullPointerException на каждом тике. `LotsRKSyncRun` читает из строки
+только `Sync_Status`, поэтому LotRK не падал. Дополнительно: если строки
+таблицы в synctablesrq нет вовсе, `getTablesSyncOptions` возвращает
+пустой HashMap - то же падение, но уже внутри `AddRowIndex`
+(`CurrentTable.get("Name")`).
+
+### 36.3. Что изменено
+
+- `src/java/Admin/DB/Sync/MSSQL/SyncLots.java`:
+  - новый статический метод `normalizeSyncType(Object)` - NULL/пусто =
+    "" (штатный инкрементальный режим: не "Full", не "Add", ветка
+    выбирается по статусу синхронизации);
+  - `AddRowIndex` - защитный guard: null syncType = "".
+- `src/java/Admin/DB/Sync/MSSQL/SyncLotsRun.java`:
+  - `syncType` через `SyncLots.normalizeSyncType(...)` - NPE устранен;
+  - пустой ответ `getTablesSyncOptions` (строки нет в synctablesrq) -
+    внятное сообщение «Таблица ... не найдена в synctablesrq -
+    синхронизация пропущена», Work снимается, падения нет.
+- `test/Admin/DB/Sync/MSSQL/SyncLotsSyncTypeTest.java` - тесты
+  нормализации (NULL/пусто/"Full"/"Add"/пробелы) - без сети и БД.
+
+### 36.4. Ожидаемый эффект
+
+Синхронизация `resonatorType_RQ`, `nomeklatura_rk`, `msk_rk`,
+`Извещение` и остальных таблиц списка synctablesrq выполняется по
+штатному маршруту: статус <100 - добавление недостающих строк, >100.2 -
+полная синхронизация, иначе - обновление. Если нужно принудительно
+задать режим - заполнить `Sync_Type` ("Full"/"Add") в synctablesrq.
+Если строки таблицы в synctablesrq нет - таблица пропускается с
+сообщением в живом логе вместо NPE.
+
+### 36.5. Измененные файлы (итерация 16)
+
+- `src/java/Admin/DB/Sync/MSSQL/SyncLots.java`,
+  `src/java/Admin/DB/Sync/MSSQL/SyncLotsRun.java`;
+- `test/Admin/DB/Sync/MSSQL/SyncLotsSyncTypeTest.java`;
+- `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.

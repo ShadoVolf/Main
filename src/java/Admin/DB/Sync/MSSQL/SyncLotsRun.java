@@ -41,7 +41,21 @@ public class SyncLotsRun implements Runnable {
                lot.setWork(true);
                Admin.DB.Sync.SyncProgress.start(Admin.DB.Sync.SyncLogHub.MSSQL, Table, "проверка состояния");
                HashMap CurrentTable=lot.getTablesSyncOptions(Table);
-                  log=lot.AddRowIndex(Table, CurrentTable, CurrentTable.get("Sync_Type").toString());
+               // ДОБАВЛЕНО: строки нет в synctablesrq (getTablesSyncOptions вернул
+               // пустой HashMap) - раньше NPE глубже в AddRowIndex
+               if (CurrentTable==null || CurrentTable.isEmpty()){
+                   log_text("Таблица "+Table+" не найдена в synctablesrq - синхронизация пропущена");
+                   Admin.DB.Sync.SyncProgress.done(Admin.DB.Sync.SyncLogHub.MSSQL, Table);
+                   lot.setWork(false);
+                   return;
+               }
+               // ИСПРАВЛЕНО (NPE синхронизации всех таблиц кроме LotRK): колонка
+               // Sync_Type в строках synctablesrq этих таблиц пуста (NULL) -
+               // CurrentTable.get("Sync_Type").toString() падал NullPointerException
+               // на каждом тике таймера. Пустой тип = штатный инкрементальный
+               // режим (не "Full", не "Add") - выбор ветки по статусу синхронизации.
+               String syncType = SyncLots.normalizeSyncType(CurrentTable.get("Sync_Type"));
+                  log=lot.AddRowIndex(Table, CurrentTable, syncType);
 
                log_text("End "+Table+"   "+ServerDate.get());
                Admin.DB.Sync.SyncProgress.done(Admin.DB.Sync.SyncLogHub.MSSQL, Table);

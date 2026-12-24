@@ -37,6 +37,12 @@
   `Work`, `Timer` (мин), `Sync_Type` (Add/Full), `Sync_Status`, `LastSync`;
 - `test`, `TestTablesSql`/`sql_db_tables` — тестовые таблицы и скрипты CREATE.
 
+Пустой/NULL `Sync_Type` (synctablesrq) — штатный инкрементальный режим:
+ветка выбирается по `Sync_Status` (<100 — добавление недостающих строк,
+>100.2 — полная, иначе — обновление). Нормализация —
+`SyncLots.normalizeSyncType` (раздел 36 в db_sync_changes.md: раньше
+пустая колонка давала NPE на каждом тике для всех таблиц кроме LotRK).
+
 ### Типы синхронизации таблиц (bd_sync_tables.SyncType)
 
 Назначается автоматически по размеру таблицы при первой регистрации
