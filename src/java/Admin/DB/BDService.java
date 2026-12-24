@@ -76,11 +76,22 @@ public class BDService extends Connect{
     }
 
     /**
-     * Определяет фактическое расположение управляющей таблицы синхронизации
-     * (slave_servers_list, bd_sync_tables, synctablesrq, журналы) на сервере.
-     * Управляющие таблицы должны лежать в БД control контрольного сервера
-     * (роль Control -> БД control в Server_Options), но на практике они могут
-     * быть созданы в другом регистре или в другой БД того же сервера
+     * Ключ сервера для сравнения (IP:Port). server==null - настройки сервера
+     * по умолчанию из NPK2ServerConstants.MYSQL_Main_Server.
+     */
+    private static String serverKey(HashMap server){
+        HashMap s=server;
+        if (s==null) s=NPK2ServerConstants.MYSQL_Main_Server;
+        Object ip=s==null?null:s.get("IP");
+        Object port=s==null?null:s.get("Port");
+        return (ip==null?"":ip.toString().trim())+":"+(port==null?"":port.toString().trim());
+    }
+
+    /**
+     * Поиск ОДНОЙ управляющей таблицы на ОДНОМ сервере (без fallback на другие
+     * серверы). Управляющие таблицы должны лежать в БД control контрольного
+     * сервера (роль Control -> БД control в Server_Options), но на практике
+     * они могут быть созданы в другом регистре или в другой БД того же сервера
      * (например coordinator) - тогда чтение/запись по имени из роли падало
      * "Table 'control.slave_servers_list' doesn't exist" (ошибка 1146), хотя
      * таблица существует и доступна. Поиск:
@@ -94,9 +105,9 @@ public class BDService extends Connect{
      * @param wanted ожидаемое имя таблицы
      * @param server сервер HashMap (как для Connect.getConnection), допустимо null - сервер по умолчанию
      * @param diag   StringBuilder для диагностики (что проверялось), допустимо null
-     * @return TableLocation или null, если таблица не найдена (diag объясняет, где искали)
+     * @return TableLocation или null, если таблицы нет НА ЭТОМ сервере
      */
-    public static TableLocation resolveTableLocation(String wanted, HashMap server, StringBuilder diag){
+    public static TableLocation searchTableOnServer(String wanted, HashMap server, StringBuilder diag){
         if (wanted==null || wanted.trim().length()==0){
             return null;
         }
@@ -172,6 +183,63 @@ public class BDService extends Connect{
             if (diag!=null) diag.append(" information_schema (").append(where).append("): ни в одной доступной БД не найдена");
         } catch (Throwable exInfo) {
             if (diag!=null) diag.append(" information_schema (").append(where).append("): ошибка ").append(exInfo.toString());
+        }
+        return null;
+    }
+
+    /**
+     * Есть ли управляющие таблицы синхронизации НА ЭТОМ сервере (без
+     * поиска на других серверах). Используется выбором контрольного сервера
+     * (Servers.getControlServerLight): строка ServerList считается
+     * "настоящим" контрольным сервером, только если таблицы фактически
+     * на ней (slave_servers_list или bd_sync_tables).
+     */
+    public static boolean hasControlTables(HashMap server){
+        return searchTableOnServer("slave_servers_list", server, null)!=null
+            || searchTableOnServer("bd_sync_tables", server, null)!=null;
+    }
+
+    /**
+     * Определяет фактическое расположение управляющей таблицы синхронизации:
+     * поиск на указанном сервере, при неудаче - на ОСНОВНОМ сервере
+     * (Role=Master, Online=1 из ServerList) и затем на сервере по умолчанию
+     * (NPK2ServerConstants). Модель работы: "весь контроль синхронизации
+     * идет через основной сервер, остальные - зеркала" - строка Role=Control
+     * может указывать на резервный сервер без таблиц (например D-0215 при
+     * таблицах на основном MES1), тогда страница и движки должны читать
+     * таблицы с основного сервера, а не падать 1146.
+     * @param wanted ожидаемое имя таблицы
+     * @param server сервер HashMap (как для Connect.getConnection), допустимо null - сервер по умолчанию
+     * @param diag   StringBuilder для диагностики (что проверялось), допустимо null
+     * @return TableLocation или null, если таблица не найдена нигде (diag объясняет, где искали)
+     */
+    public static TableLocation resolveTableLocation(String wanted, HashMap server, StringBuilder diag){
+        if (wanted==null || wanted.trim().length()==0){
+            return null;
+        }
+        // 1-2) поиск на указанном сервере
+        TableLocation loc=searchTableOnServer(wanted, server, diag);
+        if (loc!=null){
+            return loc;
+        }
+        String originKey=serverKey(server);
+        // 3) основной сервер (Role=Master) - в инсталляциях, где весь контроль
+        //    синхронизации ведется на основном сервере
+        HashMap master=Admin.Servers.Servers.getMainServerLight();
+        if (master!=null && !serverKey(master).equals(originKey)){
+            loc=searchTableOnServer(wanted, master, diag);
+            if (loc!=null){
+                return loc;
+            }
+        }
+        // 4) сервер по умолчанию из NPK2ServerConstants (если еще не проверен)
+        String masterKey=master==null?null:serverKey(master);
+        if (!serverKey(null).equals(originKey)
+                && (masterKey==null || !serverKey(null).equals(masterKey))){
+            loc=searchTableOnServer(wanted, null, diag);
+            if (loc!=null){
+                return loc;
+            }
         }
         return null;
     }

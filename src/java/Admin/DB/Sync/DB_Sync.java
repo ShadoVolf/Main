@@ -197,13 +197,9 @@ public class DB_Sync implements Runnable{
                 HashMap temp = (HashMap)it.next();
                 log_text("Сервер "+ temp.get("IP").toString()+" Online "+temp.get("Online").toString()+" Role "+temp.get("Role").toString());
                 if (temp.get("Online").toString().equals("1")){
-                  if (temp.get("Role").toString().equals("Control")){
-                      ControlServer=temp;
-                      ServersData.put("Control",test_server("Контрольный сервер",ControlServer));
-                  } 
                   if (temp.get("Role").toString().equals("Master")){
-                     MainServer=temp; 
-                     ServersData.put("Main",test_server("Основной сервер",MainServer)); 
+                     MainServer=temp;
+                     ServersData.put("Main",test_server("Основной сервер",MainServer));
                   }
                   if (temp.get("Role").toString().equals("Slave")){
                     SlaveServer.add(temp);
@@ -212,6 +208,23 @@ public class DB_Sync implements Runnable{
                 } 
             }
          ServersData.put("Slave", SlaveServerTest);
+         //*******************************************************************************************
+         // ИЗМЕНЕНО: контрольный сервер выбирается ЕДИНООБРАЗНО со страницей
+         // синхронизации и getMYSQLServers (Servers.getControlServerLight -
+         // строка, на которой РЕАЛЬНО есть управляющие таблицы; основной сервер
+         // приоритетнее). Раньше здесь бралась ПОСЛЕДНЯЯ строка Role=Control
+         // (перезапись в цикле), а страница - ПЕРВАЯ: при строке Control,
+         // указывающей на резервный сервер (D-0215), движок и страница работали
+         // с РАЗНЫМИ серверами - страница читала журналы/настройки с сервера
+         // без таблиц ("таблица db_sync_log не найдена на контрольном сервере").
+         //*******************************************************************************************
+         HashMap ChosenControl=Servers.getControlServerLight();
+         if (ChosenControl!=null){
+             ControlServer=ChosenControl;
+             ServersData.put("Control",test_server("Контрольный сервер",ControlServer));
+             log_text("Контрольный сервер для таблиц синхронизации: "+ControlServer.get("IP").toString()
+                     +" (строка ServerList с фактическими управляющими таблицами)");
+         }
          //***********************************************************************************
          // ДОБАВЛЕНО: проверка наличия основного и контрольного серверов.
          // Раньше при пустом ServerList (нет Master/Control) код падал с NPE

@@ -68,7 +68,25 @@ public class BDServiceResolveTest {
         assertTrue("диагностика должна упоминать SHOW TABLES", d.contains("SHOW TABLES"));
         assertTrue("диагностика должна упоминать information_schema", d.contains("information_schema"));
         assertTrue("диагностика должна упоминать сервер", d.contains("127.0.0.1"));
-        // таймауты соединения ограничены (connectTimeout 15с x 2 попытки + запас)
-        assertTrue("поиск не должен зависать дольше ~60с, занял " + dt + " мс", dt < 90000);
+        // таймауты соединения ограничены (connectTimeout 15с; на недоступном
+        // сервере поиск может проверить также основной сервер и сервер по
+        // умолчанию - 2 попытки соединения на каждый)
+        assertTrue("поиск не должен зависать дольше ~150с, занял " + dt + " мс", dt < 150000);
+    }
+
+    /** hasControlTables на недоступном сервере - false без исключений и без зависаний */
+    @Test
+    public void testHasControlTablesUnreachable() {
+        HashMap server = new HashMap();
+        server.put("IP", "127.0.0.1");
+        server.put("Port", "1");
+        server.put("Role", "Control");
+        server.put("Login", "user");
+        server.put("Password", "pass");
+        long t0 = System.currentTimeMillis();
+        boolean has = BDService.hasControlTables(server);
+        long dt = System.currentTimeMillis() - t0;
+        assertFalse("на недоступном сервере управляющих таблиц нет", has);
+        assertTrue("проверка не должна зависать дольше ~60с, заняла " + dt + " мс", dt < 90000);
     }
 }

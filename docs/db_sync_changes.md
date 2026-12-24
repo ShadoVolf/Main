@@ -1280,3 +1280,101 @@ getServerWorkStatus, setServerSyncData, setServerWorkStatus) и сервлет
   (пустое имя -> null; недоступный сервер -> управляемый возврат с
   диагностикой, без зависаний);
 - `docs/db_sync_changes.md` - этот раздел.
+
+## 33. Единый выбор контрольного сервера: страница и движки читают таблицы там, где они реально есть (2026-12-24)
+
+### 33.1. Симптом (после развертывания раздела 32)
+
+На странице «Синхронизация БД» блоки журналов показывали диагностику
+(улучшение из раздела 32 - вместо голого 1146 теперь видно, где искали):
+
+    Ошибка чтения журнала db_sync_log: java.sql.SQLException: таблица
+    db_sync_log не найдена на контрольном сервере: SHOW TABLES (сервер
+    D-0215): в текущей БД не найдена; information_schema (сервер D-0215):
+    ни в одной доступной БД не найдена
+
+    Ошибка чтения журнала db_mssql_sync_log: ... (сервер D-0215) ...
+
+При этом основной сервер - MES1: весь контроль синхронизации ведется
+только на нем, остальные серверы - зеркала (Master/Slave). Попытки чтения
+журналов с D-0215 (резервный сервер) - ошибка выбора контрольного сервера.
+
+### 33.2. Причина
+
+Страница и движки выбирали контрольный сервер РАЗНЫМИ правилами:
+
+- страница (syncData.jsp `controlServerLight`, mode=status/log) - ПЕРВАЯ
+  строка `Role=Control` (Online=1) в ServerList;
+- движки (`Servers.getMYSQLServers`, `DB_Sync.run`) - ПОСЛЕДНЯЯ строка
+  `Role=Control` (значение перезаписывается в цикле по каждой строке);
+- журналы (`Loging.DB_LOG`/`MS_DB_LOG`) пишутся в ControlServer движка.
+
+В инсталляции, где строка `Role=Control` указывает на резервный сервер
+(D-0215), а таблицы параметров и журналы фактически на основном (MES1),
+страница читала журналы/настройки с D-0215 и падала, движки же работали
+с другим сервером. Fallback из раздела 32 (information_schema по всем БД
+ТОГО ЖЕ сервера) не помогал - на D-0215 таблиц нет вообще.
+
+### 33.3. Что изменено
+
+- `src/java/Admin/Servers/Servers.java`:
+  - новый статический `getControlServerLight()` - ЕДИНЫЙ выбор контрольного
+    сервера для страницы, getMYSQLServers и DB_Sync:
+    1) основной сервер (Role=Master, Online=1), если на нем реально есть
+       управляющие таблицы (`BDService.hasControlTables`) - модель работы
+       «весь контроль синхронизации - через основной сервер»;
+    2) иначе последняя строка Role=Control (Online=1), на сервере которой
+       управляющие таблицы есть;
+    3) иначе последняя строка Role=Control (прежнее поведение движков;
+       диагностика resolveTableLocation покажет, где искали);
+  - новый статический `getMainServerLight()` - последняя строка
+    Role=Master (Online=1) без тестов скорости;
+  - `getMYSQLServers()`: запись "Control" в результате строится по
+    getControlServerLight() (тест скорости - один, для выбранной строки),
+    а не перезаписью по каждой строке Control.
+- `src/java/Admin/DB/BDService.java`:
+  - поиск таблицы на ОДНОМ сервере выделен в публичный
+    `searchTableOnServer()` (шаги 1-2 из раздела 32);
+  - `resolveTableLocation()` теперь: поиск на указанном сервере -> при
+    неудаче на ОСНОВНОМ сервере (Role=Master из ServerList, если это другой
+    сервер) -> при неудаче на сервере по умолчанию (NPK2ServerConstants);
+    так страница и движки находят таблицы, даже если им передали строку
+    Control без таблиц;
+  - новый `hasControlTables(server)` - есть ли управляющие таблицы
+    (slave_servers_list или bd_sync_tables) на КОНКРЕТНОМ сервере.
+- `src/java/Admin/DB/Sync/DB_Sync.java` (run): ControlServer выбирается
+  через `Servers.getControlServerLight()` после цикла определения серверов
+  (в цикле остались только Main/Slave и лог); журналы/настройки/статусы
+  движок пишет на выбранный сервер - тот же, что видит страница.
+- `web/syncData.jsp`: `controlServerLight()` делегирует
+  `Servers.getControlServerLight()` (mode=status и mode=log - те же серверы,
+  что у движков).
+- `dist/Main.war`, `build/web/WEB-INF/classes` - пересобраны (BDService,
+  BDService$TableLocation, Servers, DB_Sync, syncData.jsp).
+- `test/Admin/DB/BDServiceResolveTest.java` - тест hasControlTables на
+  недоступном сервере (false без зависаний); всего 7 тестов OK.
+
+### 33.4. Замечания по инсталляции пользователя
+
+- ServerList: строка `Role=Control` (D-0215) фактически не является
+  контрольным сервером - таблицы параметров и журналы ведутся на основном
+  сервере MES1. Рекомендуется привести данные в соответствие: строке
+  D-0215 назначить роль `Slave` (или `Control` только если таблицы реально
+  перенесены на нее). После правки данных выбор останется корректным в
+  обеих конфигурациях.
+- Резолвер и селектор работают в пределах данных ServerList; если таблицы
+  не найдены ни на строке Control, ни на строке Master, ни на сервере по
+  умолчанию - страница покажет полный путь поиска (какие серверы и БД
+  проверялись).
+
+### 33.5. Измененные файлы (итерация 13)
+
+- `src/java/Admin/Servers/Servers.java` - getControlServerLight,
+  getMainServerLight, getMYSQLServers через селектор;
+- `src/java/Admin/DB/BDService.java` - searchTableOnServer (выделен),
+  hasControlTables, resolveTableLocation с fallback на основной/сервер
+  по умолчанию;
+- `src/java/Admin/DB/Sync/DB_Sync.java` - единый выбор ControlServer в run;
+- `web/syncData.jsp` - controlServerLight через селектор;
+- `test/Admin/DB/BDServiceResolveTest.java` - +1 тест;
+- `docs/db_sync.md`, `docs/db_sync_changes.md` - этот раздел.
