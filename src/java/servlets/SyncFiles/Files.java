@@ -200,6 +200,14 @@ public class Files {
             } catch (SQLException ex) {
                
             }
+             //Пустая machine (сбой getMachine: нет строки установки, БД
+             //недоступна) раньше падала NullPointerException в setupType —
+             //сервлет возвращал ошибку 500, и клиент каждый цикл получал
+             //«нет данных о файлах» вместо сравнения
+             if (machine.get("Type")==null){
+                 ErrorSend("Ошибка сравнения установочных файлов: не определена установка ID "+tty.get("ID").toString()+" — сравнение пропущено");
+                 return result;
+             }
              String Type=setupType(machine);
              usl.put("M_Type", Type);
              Vector Fields = new Vector();
@@ -215,7 +223,9 @@ public class Files {
                 if ((Boolean)datahash.get("Ready") & temp.size()>0){
                     for (Iterator it1 = temp.iterator(); it1.hasNext();) {
                         HashMap temp1 = (HashMap)it1.next();
-                        if (temp1.get("MD5")!=null){
+                        //NULL FileName/Path/MD5 в строке основного набора
+                        //раньше падали NPE и роняли весь сервлет
+                        if (temp1.get("MD5")!=null && temp1.get("FileName")!=null && temp1.get("Path")!=null){
                             if (temp1.get("FileName").toString().equals(datahash.get("File").toString()) & temp1.get("Path").toString().equals(datahash.get("Path").toString())){
                                 datahash.put("New", false);
                                 if (!temp1.get("MD5").toString().equals(datahash.get("MD5").toString())){
@@ -239,7 +249,10 @@ public class Files {
                 if ((Boolean)datahash.get("Ready") & tempnew.size()>0){
                     for (Iterator it1 = tempnew.iterator(); it1.hasNext();) {
                         HashMap tempnew1 = (HashMap)it1.next();
-                            if (tempnew1.get("FileName").toString().equals(datahash.get("File").toString()) & tempnew1.get("Path").toString().equals(datahash.get("Path").toString()) &tempnew1.get("MD5").toString().equals(datahash.get("MD5").toString())){
+                            //NULL в строке staging (например, MD5) раньше
+                            //падал NPE и ронял весь сервлет сравнения
+                            if (tempnew1.get("FileName")!=null && tempnew1.get("Path")!=null && tempnew1.get("MD5")!=null
+                                    && tempnew1.get("FileName").toString().equals(datahash.get("File").toString()) & tempnew1.get("Path").toString().equals(datahash.get("Path").toString()) &tempnew1.get("MD5").toString().equals(datahash.get("MD5").toString())){
                                 datahash.put("New", false);
                                 datahash.put("Update",false);                                 
                                 break;
@@ -286,11 +299,39 @@ public class Files {
           } catch (SQLException ex) {
            ErrorSend("Ошибка получения типа установки files/write_setup_files ID "+temp.get("ID").toString());   
           }
+         //Раньше при сбое getMachine machine оставалась null и
+         //setupType(machine) падал NullPointerException — сервлет
+         //возвращал ошибку 500, и файлы установки НЕ ПРИНИМАЛИСЬ ВООБЩЕ
+         //(в том числе для набора Setup_M_Type=27, где getMachine читает
+         //и новую колонку machines)
+         if (machine == null || machine.get("Type")==null){
+             ErrorSend("Ошибка записи установочных файлов: не определена установка ID "+temp.get("ID").toString()+" — файлы не приняты");
+             return false;
+         }
          Type=setupType(machine);
       
         for (Iterator it = Data.iterator(); it.hasNext();) {
             HashMap Data1 = (HashMap)it.next();
             if ((Boolean)Data1.get("New")||(Boolean)Data1.get("Update")){
+            //Прежние НЕ обработанные строки ЭТОГО файла (Command=2) в
+            //staging стираются: при изменении файла на установке в
+            //Setup_Machine_Files_New накапливалось по несколько версий
+            //одного файла с Command=2 — администратору было неясно, какую
+            //строку обрабатывать командой. Строки с уже выставленной
+            //командой (3/4) не трогаются — не отменять решение
+            //администратора
+            HashMap del = new HashMap();
+            del.put("Command", "2");
+            del.put("M_Type", Type);
+            del.put("FileName", Data1.get("File").toString());
+            del.put("Path", Data1.get("Path").toString());
+            SaveIntoBase dd = new SaveIntoBase("mySql","Setup_Machine_Files_New");
+            try {
+                dd.delete(del);
+            } catch (SQLException exDel) {
+                //не критично: без чистки строка просто задублируется
+                ErrorSend("Ошибка очистки прежних строк staging при приёме файла "+Data1.get("File").toString()+": "+exDel);
+            }
             HashMap sav = new HashMap();
             sav.put("M_Type", Type);
             sav.put("FileName", Data1.get("File").toString());
@@ -320,24 +361,37 @@ public class Files {
       }
       return f;
   } 
-  public boolean Sync_Setup_Files(){
-      boolean f;
-      HashMap usl = new HashMap();
-      usl.put("Status", "1");
-      usl.put("Command", "4");
-      HashMap usl5 = new HashMap();
-      usl5.put("Status", "1");
-      usl5.put("Command", "4");
-      usl5.put("Sort", "0");
+  /**
+     * Перенос установочных файлов из Setup_Machine_Files_New (выгружено
+     * установкой, Command=2) в основной набор Setup_Machine_Files по команде
+     * администратора: Command=4 — ДОБАВИТЬ файл в основной набор,
+     * Command=3 — ЗАМЕНИТЬ файл в основном наборе.
+     *
+     * ДО ИСПРАВЛЕНИЯ (набор Setup_M_Type=27, W2200(72739)): Command=4
+     * обрабатывался ТОЛЬКО при Status=1, Command=3 — ТОЛЬКО при Status=2;
+     * любое другое сочетание (например, команда на строке Status=2) молча
+     * не переносилось. При этом удаление staging-строк шло ПОЛНОСТЬЮ по
+     * Command (DELETE ... WHERE Command=...) и стирало и НЕ перенесённые
+     * строки — «команда установлена, а файлы в основную таблицу не
+     * уходят». Для Command=3 при отсутствии файла в основном наборе
+     * (НОВЫЙ набор 27 — там ещё нет ни одной строки) UPDATE по
+     * FileName+M_Type ни с чем не совпадал, и строки удалялись из staging,
+     * так и не попав в основную таблицу. Ошибка SQL глоталась молча
+     * (f=false без диагностики — MySQL strict отвергает INSERT без
+     * объяснений). ТЕПЕРЬ: обработка идёт по Command (намерение
+     * администратора), Status в staging в отборе не участвует; если
+     * заменяемого файла в основном наборе нет — он вставляется как новый;
+     * при любой ошибке перенос прекращается, строки ОСТАЮТСЯ в staging,
+     * причина уходит в журнал ошибок и почту (ErrorSend).
+     */
+    public boolean Sync_Setup_Files(){
+      boolean f = true;
       Vector Fields = new Vector();
             Fields.addElement("ID");
             Fields.addElement("MD5");
             Fields.addElement("M_Type");
             Fields.addElement("FileName");
-      GetElementsArray d = new GetElementsArray("mySql","Setup_Machine_Files_New");
-      SaveIntoBase tt1= new SaveIntoBase("mySql","Setup_Machine_Files");
-              HashMap data_Up= new HashMap();
-              data_Up.put("Status", "3");
+            Fields.addElement("Path");
       Vector s_fields= new Vector();
       s_fields.addElement("M_Type");
       s_fields.addElement("File");
@@ -347,56 +401,160 @@ public class Files {
       s_fields.addElement("Size");
       s_fields.addElement("FileType");
       s_fields.addElement("Date");
+      GetElementsArray d = new GetElementsArray("mySql","Setup_Machine_Files_New");
+      SaveIntoBase tt1= new SaveIntoBase("mySql","Setup_Machine_Files");
+              HashMap data_Up= new HashMap();
+              data_Up.put("Status", "3");
       SaveIntoBase tt= new SaveIntoBase("mySql","Setup_Machine_Files_New");
         try {
-            Vector datar =d.GetElementsHashMap(usl5, Fields, 0, 0);
             Connection base=Connect.getConnection("mySql");
+            try {
+            //Command=4 — добавить файлы в основной набор. Раньше отбор
+            //требовал ещё и Status='1' (команда на строке Status=2 молча
+            //игнорировалась). INSERT ... SELECT и последующий UPDATE
+            //Status='3' выполняются для ВСЕХ строк с Command=4
+            HashMap usl4 = new HashMap();
+            usl4.put("Command", "4");
+            usl4.put("Sort", "0");
+            Vector datar =d.GetElementsHashMap(usl4, Fields, 0, 0);
             if (datar.size()>0){
-            tt.insert(s_fields, s_fields,"Setup_Machine_Files_New" , "Setup_Machine_Files", usl);
+            HashMap insUsl= new HashMap();
+            insUsl.put("Command", "4");
+            tt.insert(s_fields, s_fields,"Setup_Machine_Files_New" , "Setup_Machine_Files", insUsl);
             for (Iterator it = datar.iterator(); it.hasNext();) {
                 HashMap datar1 = (HashMap)it.next();
-                HashMap usl3= new HashMap();
-              usl3.put("FileName", datar1.get("FileName").toString());
-              usl3.put("M_Type", datar1.get("M_Type").toString());
-              tt1.update(usl3, data_Up,base);
+                markSetupFileActive(tt1, datar1, data_Up, base);
             }
             tt.delete("Command", "4");
             }
+            //Command=3 — заменить файлы в основном наборе. Раньше отбор
+            //требовал Status='2' (команда на строке Status=1 молча
+            //игнорировалась), а отсутствие файла в основном наборе
+            //(новый набор) оставалось незамеченным
             HashMap usl1= new HashMap();
-            usl1.put("Status", "2");
             usl1.put("Command", "3");
             usl1.put("Sort", "0");
             Vector data=d.GetElementsHashMap(usl1, Fields, 0, 0);
-            HashMap FF= new HashMap();
-            FF.put("M_Type", "M_Type");
-            FF.put("File", "File");
-            FF.put("Path", "Path");
-            FF.put("MD5", "MD5");
-            FF.put("Size", "Size");
-            FF.put("Date", "Date");
-          for (Iterator it = data.iterator(); it.hasNext();) {
+            if (data.size()>0){
+            //true, пока все строки обработаны; при пропуске строки удаление
+            //по Command не выполняется — иначе пропущенная строка терялась
+            //бы молча (именно так терялись файлы набора 27 до исправления)
+            boolean allProcessed=true;
+            for (Iterator it = data.iterator(); it.hasNext();) {
               HashMap data1 = (HashMap)it.next();
+              if (data1.get("FileName")==null || data1.get("M_Type")==null || data1.get("ID")==null){
+                  //строка без ключей не сопоставляется с основным набором:
+                  //остаётся в staging и диагностируется, а не теряется молча
+                  ErrorSend("Синхронизация установочных файлов: строка Setup_Machine_Files_New ID "+data1.get("ID")+" без FileName/M_Type — команда не выполнена, строка оставлена (установите FileName/M_Type или удалите строку вручную)");
+                  allProcessed=false;
+                  continue;
+              }
+              if (setupFileExistsInMain(data1)){
+              HashMap FF= new HashMap();
+              FF.put("M_Type", "M_Type");
+              FF.put("File", "File");
+              FF.put("Path", "Path");
+              FF.put("MD5", "MD5");
+              FF.put("Size", "Size");
+              FF.put("Date", "Date");
               HashMap usl2= new HashMap();
               usl2.put("`Setup_Machine_Files`.`FileName`", data1.get("FileName").toString());
               usl2.put("`Setup_Machine_Files`.`M_Type`", data1.get("M_Type").toString());
               usl2.put("`Setup_Machine_Files_New`.`ID`", data1.get("ID").toString());
               tt.update(FF,"Setup_Machine_Files_New" , "Setup_Machine_Files", usl2);
-              
-              HashMap usl3= new HashMap();
-              usl3.put("FileName", data1.get("FileName").toString());
-              usl3.put("M_Type", data1.get("M_Type").toString());
-              tt1.update(usl3, data_Up,base);
+              }
+              else {
+                  //Файла в основном наборе НЕТ (новый набор — например,
+                  //Setup_M_Type=27, файлов под этим кодом ещё не было):
+                  //вставляем как новый. Раньше UPDATE по FileName+M_Type
+                  //ни с чем не совпадал, но строка из staging всё равно
+                  //удалялась — файл терялся, не попав в основную таблицу
+                  copySetupFileFromNew(data1);
+              }
+              markSetupFileActive(tt1, data1, data_Up, base);
           }
-          tt.delete("Command", "3");    
-            f=true;
-            base.close();
+          if (allProcessed){
+              tt.delete("Command", "3");
+          }
+          else {
+              f=false;
+          }
+            }
+            } finally {
+                //закрытие при любом исходе (раньше при SQLException
+                //соединение оставалось открытым)
+                try { base.close(); } catch (SQLException ignoreClose) {}
+            }
         } catch (SQLException ex) {
-           f=false; 
-           
+           //Раньше ошибка глоталась молча (f=false): «команда стоит, а
+           //файлы не уходят в основную таблицу» без единого сообщения.
+           //Перенос и удаление строк идут в одном цикле — при сбое до
+           //delete строки с командой ОСТАЮТСЯ в staging и будут
+           //перенесены следующей попыткой (перенос идемпотентен:
+           //повторный UPDATE безвреден, повторная вставка невозможна —
+           //файл уже в основном наборе)
+           ErrorSend("Ошибка переноса установочных файлов в основную таблицу Setup_Machine_Files (строки с Command 3/4 оставлены в Setup_Machine_Files_New): "+ex);
+           f=false;
         }
-    
-       
       return f;
+  }
+  /** Есть ли файл FileName+M_Type в основном наборе Setup_Machine_Files. */
+  private boolean setupFileExistsInMain(HashMap row) throws SQLException {
+      GetElementsArray t = new GetElementsArray("mySql","Setup_Machine_Files");
+      HashMap usl = new HashMap();
+      usl.put("FileName", row.get("FileName").toString());
+      usl.put("M_Type", row.get("M_Type").toString());
+      usl.put("Sort", "0");
+      Vector temp = t.GetElementsHashMap(usl, null, 0, 0);
+      return temp.size()>0;
+  }
+  /** Копирует строку staging Setup_Machine_Files_New (с BLOB файла) в основной набор. */
+  private void copySetupFileFromNew(HashMap row) throws SQLException {
+      GetElementByID t = new GetElementByID("mySql","Setup_Machine_Files_New");
+      HashMap fields = new HashMap();
+      fields.put("File", "Blob");
+      fields.put("FileName", "String");
+      fields.put("Path", "String");
+      fields.put("MD5", "String");
+      fields.put("Size", "String");
+      fields.put("FileType", "String");
+      fields.put("Date", "String");
+      fields.put("M_Type", "String");
+      HashMap usl = new HashMap();
+      usl.put("ID", row.get("ID").toString());
+      Vector temp = t.getData(usl, fields);
+      if (temp.size()==0){
+          throw new SQLException("Строка Setup_Machine_Files_New ID "+row.get("ID").toString()+" не читается");
+      }
+      HashMap src = (HashMap)temp.get(0);
+      byte[] file = (byte[])src.get("File");
+      if (file==null){
+          throw new SQLException("Строка Setup_Machine_Files_New ID "+row.get("ID").toString()+" ("+src.get("FileName")+") без данных файла");
+      }
+      HashMap sav = new HashMap();
+      sav.put("M_Type", src.get("M_Type"));
+      sav.put("FileName", src.get("FileName"));
+      sav.put("Path", src.get("Path"));
+      sav.put("MD5", src.get("MD5"));
+      sav.put("Size", src.get("Size"));
+      sav.put("FileType", src.get("FileType"));
+      sav.put("Date", src.get("Date"));
+      sav.put("Status", "3");
+      SaveIntoBase ss = new SaveIntoBase("mySql","Setup_Machine_Files");
+      ByteArrayInputStream in = new ByteArrayInputStream(file);
+      if (!ss.insert(sav, in, "File")){
+          throw new SQLException("Не вставлена строка Setup_Machine_Files (файл "+src.get("FileName")+" набор "+src.get("M_Type")+")");
+      }
+  }
+  /** Status='3' (активный файл) в основном наборе по FileName+M_Type. */
+  private void markSetupFileActive(SaveIntoBase tt1, HashMap row, HashMap data_Up, Connection base) throws SQLException {
+      if (row.get("FileName")==null || row.get("M_Type")==null){
+          return;
+      }
+      HashMap usl3= new HashMap();
+      usl3.put("FileName", row.get("FileName").toString());
+      usl3.put("M_Type", row.get("M_Type").toString());
+      tt1.update(usl3, data_Up, base);
   }
  public String WriteToDisk(String FileName,String Path,byte[] File) throws FileNotFoundException, IOException{
      boolean f= true;
