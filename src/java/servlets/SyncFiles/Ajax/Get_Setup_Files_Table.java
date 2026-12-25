@@ -47,6 +47,16 @@ public class Get_Setup_Files_Table extends HttpServlet {
                         Fields.addElement("FileName");
                         Fields.addElement("Path");
                         Fields.addElement("MD5");
+                        //Status/FileType/Size/Date — для страницы «Файлы
+                        //набора» web-интерфейса клиента: видно, почему строка
+                        //не скачивается автоматически (автоскачивание берёт
+                        //только Status='3' и свой код FileType). Ответ
+                        //обратно-совместим: прежние клиенты читают только
+                        //свои ключи ID/FileName/Path/MD5
+                        Fields.addElement("Status");
+                        Fields.addElement("FileType");
+                        Fields.addElement("Size");
+                        Fields.addElement("Date");
                         Vector t=tt.GetElementsHashMap(echo, Fields,0,0);
                         OutputStream outstr = response.getOutputStream();
 			ObjectOutputStream oos = new ObjectOutputStream(outstr);
