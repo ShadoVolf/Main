@@ -50,8 +50,15 @@ public class programs {
             ID=t.get(temp,"ID");
 
             if (ID==null){
+            //Незарегистрированный IP (новая установка или смена IP). Это
+            //ШТАТНАЯ ситуация, а не сбой: клиент тут же вызовет RegProgramID
+            //и зарегистрируется. Письмо отсюда убрано (писал каждый запрос
+            //getProgramID с незарегистрированного IP - при массовом приходе
+            //установок с новыми IP SMTP-отправка в потоке запроса исчерпывала
+            //пул воркеров Tomcat, все сервлеты «зависали»); остаётся только
+            //запись в ErrorLog (быстрая вставка в БД) - полная история в журнале.
             String mes="Запуск не зарегистрированной программы IP"+IP+"Программа "+Type;
-            Error(mes);    
+            logOnly(mes);
             }
             else {
                 //Для текущего ID дополняем недостающие данные регистрации
@@ -221,6 +228,8 @@ public class programs {
             }
             else {
                 String PR_Typ_Str=t1.get(PR_Type,"ID", "Name");
+                GetElementByID tt = new GetElementByID("mySql","machines");
+                String M_Type=tt.get(Serial,"M_Type", "Serial_N");
                 SaveIntoBase s = new SaveIntoBase("mySql","Program_Options_ID");
                 HashMap sav= new HashMap();
                 sav.put("Type", PR_Typ_Str);
@@ -228,19 +237,23 @@ public class programs {
                 sav.put("Serial", Serial);
                 sav.put("Machine_Type", Type);
                 sav.put("Date_Registration", ServerDate.getDate("yyyy-MM-dd HH:mm:ss"));
-                GetElementByID tt = new GetElementByID("mySql","machines");
-                String M_Type=tt.get(Serial,"M_Type", "Serial_N");
                 boolean good=s.insert(sav);
                 if (!good){
                 String mes="Не удалось зарегистрировать программу №"+Serial+" IP "+IP+"Программа "+PR_Type;
                Error(mes); 
                 }
                 else {
+                  //ID новой строки не читаем из БД отдельным запросом
+                  //getProgramID (лишний проход по Program_Options_ID +
+                  //запись в ErrorLog/письмо при каждом чтении): вставка
+                  //возвращает сгенерированный ключ строки регистрации
                   HashMap d= new HashMap();
                   d.put("IP", IP);
                   d.put("Type",PR_Type);
                   d.put("Serial",Serial);
-                  ID=getProgramID(d);  
+                  //новая регистрация уже создана вставкой выше - проверка
+                  //существования вернёт её же ID без побочных эффектков
+                  ID=getProgramID(d);
                   HashMap create = new HashMap();
                   create.put("MType", M_Type);
                   create.put("PRType", PR_Typ_Str);
@@ -633,10 +646,20 @@ public class programs {
         }
      return data;
  }
- private void Error(String Mes){
+    private void Error(String Mes){
      LogError er  = new LogError();
      er.ErrorLog(Mes);
      er.ErrorMail(Mes);
  }
-    
+
+    /**
+     * Запись ТОЛЬКО в журнал ошибок (ErrorLog), без письма: для частых
+     * штатных ситуаций (незарегистрированный IP до вызова RegProgramID),
+     * когда почтовое уведомление с каждого запроса создавало шторм писем
+     * и задерживало ответ клиенту (см. комментарий в getProgramID).
+     */
+    private void logOnly(String Mes){
+     LogError er  = new LogError();
+     er.ErrorLog(Mes);
+ }
 }

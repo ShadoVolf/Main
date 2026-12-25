@@ -34,8 +34,9 @@ public class RegProgramID extends HttpServlet {
      */
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+        ObjectOutputStream oos = null;
         try {
-			response.setContentType("application/x-java-serialized-object");	
+			response.setContentType("application/x-java-serialized-object");
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
 			HashMap echo = (HashMap) inputFromApplet.readObject();
@@ -44,27 +45,39 @@ public class RegProgramID extends HttpServlet {
                         if (echo.containsKey("Serial")){
                           if (echo.get("Serial").toString().equals("User")){
                               t = pr.regUserProgram(echo);
-                          }  
+                          }
                           else {
-                             t =pr.regProgram(echo);  
+                             t =pr.regProgram(echo);
                           }
                         }
                         else {
-                           t =pr.regProgram(echo);  
+                           t =pr.regProgram(echo);
                         }
-                         
+                        //ПУСТАЯ строка вместо null при сбое регистрации:
+                        //раньше соединение закрывалось БЕЗ ответа - клиент
+                        //видел «Unexpected end of file from server» и
+                        //повторял регистрацию бесконечно (каждый повтор -
+                        //новые письма и строки ErrorLog на сервере); старый
+                        //клиент без таймаутов мог висеть на таком ответе.
+                        //Пустой ответ = «не зарегистрирован»: клиент
+                        //восстанавливает ID из локального файла и повторит
+                        //регистрацию только когда сервер снова заработает.
+                        if (t == null){
+                            t = "";
+                        }
                         OutputStream outstr = response.getOutputStream();
-			ObjectOutputStream oos = new ObjectOutputStream(outstr);
+			oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);
 			oos.flush();
-			oos.close();
-                       
+
 		} catch (IOException e) {
-			
+            System.err.println("RegProgramID: IO error - " + e);
 		} catch (ClassNotFoundException e) {
-        }
-         finally {            
-            
+            System.err.println("RegProgramID: read error - " + e);
+        } finally {
+            if (oos != null){
+                try { oos.close(); } catch (IOException ignore) { }
+            }
         }
     }
 

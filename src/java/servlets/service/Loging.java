@@ -23,6 +23,20 @@ import servlets.Options.NPK2ServerConstants;
  * @author dima
  */
 public class Loging {
+    /** Фоновый отправитель писем журнала (один поток: SMTP не выполняется
+     *  в потоке HTTP-запроса; см. LogError - причина «зависания» сервлетов). */
+    private static final java.util.concurrent.ExecutorService MAIL_QUEUE =
+            java.util.concurrent.Executors.newSingleThreadExecutor(
+                    new java.util.concurrent.ThreadFactory() {
+                        private final java.util.concurrent.atomic.AtomicInteger n =
+                                new java.util.concurrent.atomic.AtomicInteger(1);
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "loging-mail-" + n.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+
     public  boolean Log(HashMap temp){
        boolean t= false;
        String sql="insert into "+temp.get("LogType").toString()+" (`Type`,`Program_ID`,`Message`,`Date`,`IP`) values ('";
@@ -36,6 +50,7 @@ public class Loging {
             Statement st=base.createStatement();
             st.executeUpdate(sql);
             st.close();
+            base.close();
             t=true;
         } catch (SQLException ex) {
            String Mes1="Ошибка записи Лога  в БД Logging/Log";
@@ -43,9 +58,17 @@ public class Loging {
            log.ErrorMail(Mes1);
            t=false;
         }
-      return t; 
+      return t;
    }
-   
+
+   /**
+    * Асинхронная отправка письма журнала: SMTP (до 5 с соединение + 10 с
+    * чтение на каждую попытку AUTH) больше не выполняется в потоке
+    * HTTP-запроса. Раньше Log_Servlet/ErrorLog_Servlet с каждой установки
+    * держали воркер Tomcat на время SMTP - при массовом приходе установок
+    * (регистрация по новым IP) пул потоков исчерпывался и все сервлеты
+    * «зависали». Метод возвращает true, если письмо принято в очередь.
+    */
    public  boolean LogMail(HashMap temp){
         boolean t= false;
         //Маршрутизация по логике почтового сервера (P Mail Server):
@@ -68,19 +91,33 @@ public class Loging {
         //недоступен и т.п.) не должен распространяться на вызывающий сервлет:
         //раньше исключение из sendText через ErrorLog/Error откатывало ответ
         //клиенту (HTTP 500 - клиент сообщал "сервер недоступен").
+        //Асинхронно: SMTP не выполняется в потоке HTTP-запроса (см. JavaDoc).
+        final HashMap mail = new HashMap(temp);
+        final boolean serverSide = fromServer;
+        final Object fromObj = from;
         try {
-            String addres = MailBoxes.addressForLog(temp, fromServer);
-            String subj= temp.get("Type").toString()+" #"+temp.get("ID").toString()+" IP "+temp.get("IP").toString()+" DATE "+temp.get("Date").toString();
-            Mail mm = new Mail();
-            //Отправитель конверта: исходный FROM (установка) если задан,
-            //иначе ящик сервера. SMTP AUTH выполняется ящиком main в Mail.sendText
-            //независимо от From (P Mail Server проверяет только получателя).
-            String sender = (from == null || from.toString().trim().isEmpty()) ? NPK2ServerConstants.EMAIL : from.toString().trim();
-            //Адрес сервера берётся из MailServerConfig; MAIL_SERVER_IP в вызове
-            //сохранён для совместимости
-            t=mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, sender, subj, temp.get("Message").toString());
-        } catch (Throwable ex) {
-            System.err.println("Loging.LogMail: ошибка отправки письма (журнал/ошибка фиксируются без него): "+ex);
+            MAIL_QUEUE.execute(new Runnable() {
+                public void run() {
+                    try {
+                        String addres = MailBoxes.addressForLog(mail, serverSide);
+                        String subj= mail.get("Type").toString()+" #"+mail.get("ID").toString()+" IP "+mail.get("IP").toString()+" DATE "+mail.get("Date").toString();
+                        Mail mm = new Mail();
+                        //Отправитель конверта: исходный FROM (установка) если задан,
+                        //иначе ящик сервера. SMTP AUTH выполняется ящиком main в Mail.sendText
+                        //независимо от From (P Mail Server проверяет только получателя).
+                        String sender = (fromObj == null || fromObj.toString().trim().isEmpty()) ? NPK2ServerConstants.EMAIL : fromObj.toString().trim();
+                        //Адрес сервера берётся из MailServerConfig; MAIL_SERVER_IP в вызове
+                        //сохранён для совместимости
+                        mm.sendText(NPK2ServerConstants.MAIL_SERVER_IP, addres, sender, subj, mail.get("Message").toString());
+                    } catch (Throwable ex) {
+                        System.err.println("Loging.LogMail async: ошибка отправки письма (журнал/ошибка фиксируются без него): "+ex);
+                    }
+                }
+            });
+            t = true;
+        } catch (java.util.concurrent.RejectedExecutionException queueFull) {
+            System.err.println("Loging.LogMail: очередь писем недоступна, письмо пропущено");
+            t = false;
         }
 
         return t;

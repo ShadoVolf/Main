@@ -35,25 +35,37 @@ public class getProgramID extends HttpServlet {
      */
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+        ObjectOutputStream oos = null;
         try {
-			response.setContentType("application/x-java-serialized-object");	
+			response.setContentType("application/x-java-serialized-object");
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
-			HashMap echo = (HashMap) inputFromApplet.readObject(); 
+			HashMap echo = (HashMap) inputFromApplet.readObject();
                         programs pr = new programs();
-                        String  t =pr.getProgramID(echo);  
+                        String  t =pr.getProgramID(echo);
+                        //ПУСТАЯ строка вместо null: раньше при сбое БД
+                        //(SQLException внутри getProgramID) сервлет закрывал
+                        //соединение БЕЗ ответа - клиент видел «Unexpected end
+                        //of file from server» и не мог отличить «нет
+                        //регистрации» от «сервер завис»; старый клиент без
+                        //таймаутов при этом мог висеть. Теперь клиент всегда
+                        //получает объект: пустая строка = не зарегистрирован.
+                        if (t == null){
+                            t = "";
+                        }
                         OutputStream outstr = response.getOutputStream();
-			ObjectOutputStream oos = new ObjectOutputStream(outstr);
+			oos = new ObjectOutputStream(outstr);
 			oos.writeObject(t);
 			oos.flush();
-			oos.close();
-                       
+
 		} catch (IOException e) {
-			
+            System.err.println("getProgramID: IO error - " + e);
 		} catch (ClassNotFoundException e) {
-        }
-         finally {            
-            
+            System.err.println("getProgramID: read error - " + e);
+        } finally {
+            if (oos != null){
+                try { oos.close(); } catch (IOException ignore) { }
+            }
         }
     }
 

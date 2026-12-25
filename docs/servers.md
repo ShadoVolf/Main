@@ -247,3 +247,60 @@ P Mail Server ([`mail_server/alerts.py`](https://github.com/ShadoVolf/P_Mail_Ser
   `LoadOptions`, `getMachineServlet`, циклы синхронизации без ошибок;
   `ListServers(ftp)`/`ActiveServer(ftp)` — 200 с пустым результатом;
   JUnit `ProgramsFillDefaultsNGTest` — 6/6 OK.
+
+## Изменение 2026-12-25: «зависание серверов при регистрации по новому IP» — SMTP и журнал убраны из горячего пути HTTP-запросов
+
+* **Симптом.** При массовом появлении установок с НОВЫМИ IP (смена сети,
+  включение группы станций) серверы приложений «зависали»: все сервлеты
+  переставали отвечать (включая `TestServer`/`ListServers`), клиенты JavaSync
+  висли на запуске/регистрации (`getProgramID` → `RegProgramID`), помогал
+  только перезапуск Tomcat.
+* **Причина.** Каждый запрос регистрации — каскад СИНХРОННЫХ операций в
+  потоке HTTP-запроса:
+  * `programs.getProgramID` с незарегистрированным IP писал в ErrorLog и
+    ОТПРАВЛЯЛ ПИСЬМО (`Error()` → `LogError.ErrorMail` → SMTP: до 5 с
+    соединение + 10 с чтение на каждую из двух попыток AUTH при отказе) —
+    на КАЖДЫЙ запрос клиента, пока тот не зарегистрируется;
+  * `programs.regProgram` — 4+ письма (начало, завершение, статус,
+    созданные опции) и ~20–30 НОВЫх соединений с MySQL (DriverManager, без
+    пула: каждый `GetElementByID.get`/`SaveIntoBase.insert|update` —
+    TCP+авторизация);
+  * старый клиент (`lib/ConnectUtils.jar` в JavaSync_New, сборка 2024 г.)
+    не имеет сетевых таймаутов: зависший воркер держал поток клиента вечно,
+    маскируя восстановление сервера.
+  При десятках одновременных установок пул воркеров Tomcat исчерпывался
+  SMTP-ожиданиями — «зависали» все сервлеты.
+* **Правки.**
+  * `src/java/servlets/service/LogError.java` — `ErrorMail(HashMap)`
+    отправляется АСИНХРОННО (один фоновый поток-демон `log-error-mail`,
+    письма идут по порядку, SMTP не выполняется в потоке запроса);
+    ТРОТТЛИНГ писем: повторное письмо с тем же текстом уходит не чаще
+    раза в 10 мин (MAIL_REPEAT_MS), в ErrorLog пишется каждая запись;
+    защита от рекурсии сбоя БД (`inLogFailure`); закрытие соединения БД
+    в `ErrorLog`;
+  * `src/java/servlets/service/Loging.java` — та же асинхронная отправка
+    для `LogMail` (поток `loging-mail`), закрытие соединения в `Log`;
+  * `src/java/servlets/programs/programs.java` — `getProgramID` с
+    незарегистрированным IP пишет ТОЛЬКО в ErrorLog (`logOnly`, без
+    письма: штатная ситуация, клиент тут же вызывает RegProgramID);
+    `regProgram` — чтение `machines.M_Type` до вставки (на одно
+    соединение меньше);
+  * `src/java/servlets/programs/Servlet/Ajax/getProgramID.java`,
+    `RegProgramID.java` — при сбое БД клиенту возвращается ПУСТАЯ строка
+    (объект-ответ), а не молчаливое закрытие соединения («Unexpected end
+    of file from server»: клиент не отличал «нет регистрации» от
+    «завис», бесконечно повторял регистрацию — каждое повторение давало
+    новые письма и строки ErrorLog); IOException/ClassNotFoundException
+    печатаются в stderr;
+  * `src/java/servlets/service/Servers.java` — `getServerID()` при
+    ненайденном сервере возвращает 0 (вместо NumberFormatException,
+    ломавшего запись журнала и регистрацию), `getHostName()`/`getIPLocal()`
+    не падают NPE без адреса 172.\*/при неразрешимом имени хоста.
+* **Клиентская часть** того же исправления — репозиторий JavaSync_New,
+  ветка `fix/registration-new-ip-timeouts`: таймауты 15 с/120 с в
+  реимплементации `Servers.Apps.Connect/Send` (ConnectUtils.jar без
+  таймаутов держал поток клиента вечно при зависшем сервере).
+* **Проверка.** ECJ-компиляция всего src/java (351 класс) без ошибок;
+  регресс-поведение: `getProgramID` незарегистрированного IP — ответ
+  клиенту за миллисекунды (без SMTP в потоке), письмо одно вместо шторма,
+  ErrorLog содержит каждую запись.

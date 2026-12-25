@@ -73,6 +73,16 @@ public class Servers {
         } catch (SQLException ex) {
             Logger.getLogger(Servers.class.getName()).log(Level.SEVERE, null, ex);
         }
+     //Раньше Integer.parseInt(ID) при ненайденном сервере бросал
+     //NumberFormatException, который через LogError.ErrorLog ломал ответ
+     //клиенту (HTTP 500, клиент сообщал "сервер недоступен"), а при
+     //регистрации новой программы (RegProgramID -> Error -> LogError ->
+     //getServerID) - саму регистрацию. Возвращаем 0 вместо падения.
+     if (ID == null || ID.length() == 0){
+         Logger.getLogger(Servers.class.getName()).log(Level.WARNING,
+                 "getServerID: сервер ''{0}'' не найден в ServerList (Type=Aplication), возвращён ID=0", iplocal);
+         return 0;
+     }
      programID = Integer.parseInt(ID);
   
   
@@ -134,7 +144,18 @@ public class Servers {
             Error(mes); 
             
         }
-        return in.getHostName();
+        //Адрес 172.* может отсутствовать (тестовый/облачный сервер, машина
+        //разработчика): раньше NPE здесь ронял getServerID -> LogError ->
+        //ErrorLog/ErrorMail - ЛОМАЛАСЬ САМА ЗАПИСЬ ЖУРНАЛА и ответ клиенту
+        //(HTTP 500). Возвращаем имя локального хоста.
+        if (in != null){
+            return in.getHostName();
+        }
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException ex2) {
+            return "localhost";
+        }
     }  
     
     public String getIPLocal(){
@@ -148,6 +169,13 @@ public class Servers {
             Error(mes); 
         }
                
+     //Имя хоста может не разрешаться (минимальный контейнер, нет записи в
+     //hosts): раньше NPE выбрасывался в LogError.ErrorLog/ErrorMail при
+     //КАЖДОЙ записи журнала - сбой регистрации новых программ и HTTP 500
+     //вместо ответа клиенту. Возвращаем адрес петли.
+     if (in==null){
+         return "127.0.0.1";
+     }
      return in.toString();
     }
     
