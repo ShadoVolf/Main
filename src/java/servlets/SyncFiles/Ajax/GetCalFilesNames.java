@@ -51,16 +51,14 @@ public class GetCalFilesNames extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        } catch (SQLException ex) {
-            
-        }
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше пустые catch (IOException/ClassNotFoundException/
+			//SQLException): исключение исчезало бесследно, ответ не
+			//писался — клиент молча получал пустой список; теперь
+			//причина в журнале сервера и в подробном логе клиента
+			ServletError.report("GetCalFilesNames", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

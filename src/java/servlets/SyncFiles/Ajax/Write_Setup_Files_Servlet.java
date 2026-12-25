@@ -52,14 +52,14 @@ public class Write_Setup_Files_Servlet extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        }
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше пустые catch (IOException/ClassNotFoundException):
+			//исключение исчезало бесследно, ответ не писался — клиент
+			//получал пустой ответ и фиксировал «False»; теперь причина
+			//в журнале сервера и в подробном логе клиента ([SETUP])
+			ServletError.report("Write_Setup_Files_Servlet", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

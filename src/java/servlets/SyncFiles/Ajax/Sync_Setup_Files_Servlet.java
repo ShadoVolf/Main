@@ -47,13 +47,13 @@ public class Sync_Setup_Files_Servlet extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-		System.err.println(e);
-		} 
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше catch печатал только в stderr и ответ не писал:
+			//клиент получал пустой ответ и молча не переносил staging;
+			//теперь причина и в журнале ошибок сервера, и у клиента
+			ServletError.report("Sync_Setup_Files_Servlet", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

@@ -47,13 +47,12 @@ public class Send_Setup_File extends HttpServlet {
 			oos.flush();
 			oos.close();
                        
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        }
-         finally {            
-            
-        }
+			} catch (Throwable ex) {
+			//раньше пустые catch: исключение исчезало бесследно, ответ не
+			//писался — клиент получал пустой ответ; теперь причина в
+			//журнале сервера и в подробном логе клиента ([SETUP])
+			ServletError.report("Send_Setup_File", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

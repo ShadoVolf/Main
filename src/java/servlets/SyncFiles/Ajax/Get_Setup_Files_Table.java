@@ -63,16 +63,15 @@ public class Get_Setup_Files_Table extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        } catch (SQLException ex) {
-            
-        }
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше пустые catch (IOException/ClassNotFoundException/
+			//SQLException): исключение исчезало бесследно, ответ не
+			//писался — клиент получал «сервер не ответил»/«строк: 0» и
+			//молча не скачивал набор; теперь причина в журнале сервера
+			//и в подробном логе клиента ([SETUP])
+			ServletError.report("Get_Setup_Files_Table", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

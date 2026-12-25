@@ -35,10 +35,10 @@ public class TestSetupFilesServlet extends HttpServlet {
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
          try {
-			response.setContentType("application/x-java-serialized-object");	
+			response.setContentType("application/x-java-serialized-object");
 			InputStream in = request.getInputStream();
 			ObjectInputStream inputFromApplet = new ObjectInputStream(in);
-			Vector echo =  (Vector)inputFromApplet.readObject();  
+			Vector echo =  (Vector)inputFromApplet.readObject();
                         Files ff= new Files();
                         Vector t=ff.testSetupFiles(echo);
                         OutputStream outstr = response.getOutputStream();
@@ -46,14 +46,14 @@ public class TestSetupFilesServlet extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        }
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше пустые catch (IOException/ClassNotFoundException):
+			//исключение исчезало бесследно, ответ не писался — клиент
+			//молча получал «сервер не ответил» и считал сравнение
+			//недоступным; теперь причина в журнале сервера и у клиента
+			ServletError.report("TestSetupFilesServlet", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">

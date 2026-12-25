@@ -49,16 +49,13 @@ public class get_File_Type extends HttpServlet {
 			oos.writeObject(t);
 			oos.flush();
 			oos.close();
-                       
-		} catch (IOException e) {
-			
-		} catch (ClassNotFoundException e) {
-        } catch (SQLException ex) {
-            
-        }
-         finally {            
-            
-        }
+
+		} catch (Throwable ex) {
+			//раньше пустые catch: исключение исчезало бесследно, ответ
+			//не писался — клиент получал пустой ответ и молча подставлял
+			//fallback-код 1; теперь причина в журнале сервера и у клиента
+			ServletError.report("get_File_Type", ex, response);
+		}
     }
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">
