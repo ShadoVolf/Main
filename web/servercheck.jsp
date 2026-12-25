@@ -200,6 +200,12 @@
                     <span>Синхронизация и установки</span>
                     <span class="dash-nav-note">Допуск</span>
                 </a>
+
+                <a class="dash-nav-link" href="setupFiles.jsp">
+                    <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                    <span>Файлы установки</span>
+                    <span class="dash-nav-note">Допуск</span>
+                </a>
                 <a class="dash-nav-link active" href="servercheck.jsp">
                     <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
                     <span>Проверка серверов</span>

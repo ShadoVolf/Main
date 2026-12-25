@@ -450,18 +450,7 @@ public class Files {
                   continue;
               }
               if (setupFileExistsInMain(data1)){
-              HashMap FF= new HashMap();
-              FF.put("M_Type", "M_Type");
-              FF.put("File", "File");
-              FF.put("Path", "Path");
-              FF.put("MD5", "MD5");
-              FF.put("Size", "Size");
-              FF.put("Date", "Date");
-              HashMap usl2= new HashMap();
-              usl2.put("`Setup_Machine_Files`.`FileName`", data1.get("FileName").toString());
-              usl2.put("`Setup_Machine_Files`.`M_Type`", data1.get("M_Type").toString());
-              usl2.put("`Setup_Machine_Files_New`.`ID`", data1.get("ID").toString());
-              tt.update(FF,"Setup_Machine_Files_New" , "Setup_Machine_Files", usl2);
+              updateSetupFileFromNew(data1);
               }
               else {
                   //Файла в основном наборе НЕТ (новый набор — например,
@@ -498,8 +487,9 @@ public class Files {
         }
       return f;
   }
-  /** Есть ли файл FileName+M_Type в основном наборе Setup_Machine_Files. */
-  private boolean setupFileExistsInMain(HashMap row) throws SQLException {
+  /** Есть ли файл FileName+M_Type в основном наборе Setup_Machine_Files.
+   * Package-visible: используется также SetupFilesAdmin (страница ручной отправки). */
+  boolean setupFileExistsInMain(HashMap row) throws SQLException {
       GetElementsArray t = new GetElementsArray("mySql","Setup_Machine_Files");
       HashMap usl = new HashMap();
       usl.put("FileName", row.get("FileName").toString());
@@ -508,8 +498,28 @@ public class Files {
       Vector temp = t.GetElementsHashMap(usl, null, 0, 0);
       return temp.size()>0;
   }
-  /** Копирует строку staging Setup_Machine_Files_New (с BLOB файла) в основной набор. */
-  private void copySetupFileFromNew(HashMap row) throws SQLException {
+  /** Заменяет файл в основном наборе данными строки staging:
+   * UPDATE Setup_Machine_Files_New, Setup_Machine_Files SET основной.поля = staging.поля
+   * WHERE FileName+M_Type основного набора и ID строки staging.
+   * Package-visible: используется также SetupFilesAdmin (страница ручной отправки). */
+  void updateSetupFileFromNew(HashMap row) throws SQLException {
+      HashMap FF= new HashMap();
+      FF.put("M_Type", "M_Type");
+      FF.put("File", "File");
+      FF.put("Path", "Path");
+      FF.put("MD5", "MD5");
+      FF.put("Size", "Size");
+      FF.put("Date", "Date");
+      HashMap usl2= new HashMap();
+      usl2.put("`Setup_Machine_Files`.`FileName`", row.get("FileName").toString());
+      usl2.put("`Setup_Machine_Files`.`M_Type`", row.get("M_Type").toString());
+      usl2.put("`Setup_Machine_Files_New`.`ID`", row.get("ID").toString());
+      SaveIntoBase tt= new SaveIntoBase("mySql","Setup_Machine_Files_New");
+      tt.update(FF,"Setup_Machine_Files_New" , "Setup_Machine_Files", usl2);
+  }
+  /** Копирует строку staging Setup_Machine_Files_New (с BLOB файла) в основной набор.
+   * Package-visible: используется также SetupFilesAdmin (страница ручной отправки). */
+  void copySetupFileFromNew(HashMap row) throws SQLException {
       GetElementByID t = new GetElementByID("mySql","Setup_Machine_Files_New");
       HashMap fields = new HashMap();
       fields.put("File", "Blob");
