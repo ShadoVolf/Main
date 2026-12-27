@@ -7,13 +7,18 @@
     thumb=1 — уменьшенная копия для карточки галереи (ширина 600 px,
               без записи в кэш браузера).
 
-  Файлы хранятся на диске (каталог W2200_SCREENS_DIRECTORY из servers_options;
-  см. servlets.service.W2200Status.screensDirectory()), имя файла берётся из
-  колонки FileName. Отдаётся как image/png (файлы пишет клиент PNG).
+  Файлы хранятся на диске: папка W2200_screens в КОРНЕ сервера (корне
+  веб-приложения — оттуда Tomcat отдаёт их по HTTP напрямую, без входа);
+  см. servlets.service.W2200Status.screensDirectory()/findScreenFile(),
+  имя файла берётся из колонки FileName. Прежние места
+  (SYNC_FILES_DIRECTORY/W2200_screens из servers_options) тоже
+  просматриваются — старые скриншоты остаются доступны. Отдаётся как
+  image/png (файлы пишет клиент PNG).
 
   Доступ: только авторизованные пользователи портала (сессия "loginuser",
   AccessLevel <= 10 — как на index.jsp). При отсутствии файла/записи —
-  404 с кратким пояснением.
+  404 с кратким пояснением (поиск по всем местам, без входа файл
+  доступен только из папки корня сервера — /W2200_screens/<имя>).
   ============================================================================
 --%>
 <%@page contentType="image/png;charset=UTF-8" pageEncoding="UTF-8"%>
@@ -78,13 +83,15 @@
         return;
     }
 
-    // Имя без пути: защита от «..»
+    // Имя без пути: защита от «..»; файл ищется во ВСЕХ местах хранения
+    // (корень сервера + прежние каталоги — W2200Status.findScreenFile)
     String safeName = new File(fileName).getName();
-    File png = new File(W2200Status.screensDirectory(), safeName);
+    File png = W2200Status.findScreenFile(safeName);
     if (!png.exists() || !png.isFile()){
         response.setStatus(404);
         response.setContentType("text/plain;charset=UTF-8");
-        out.print("screenshot file missing: " + safeName);
+        out.print("screenshot file missing: " + safeName
+                + " (searched: " + W2200Status.searchDirsText() + ")");
         return;
     }
 

@@ -26,12 +26,24 @@ import servlets.service.W2200Status;
  *   - состояние камер (ключ Chambers, ArrayList<HashMap>) — пишется в
  *     таблицу w2200_status;
  *   - скриншот (ключ ScreenShot, byte[] PNG) — пишется на диск в
- *     W2200_SCREENS_DIRECTORY и в таблицу w2200_screens.
+ *     папку W2200_screens КОРНЯ сервера (корня веб-приложения) и в
+ *     таблицу w2200_screens; файл из корня сервера доступен по HTTP
+ *     напрямую, без входа на портал (оттуда забирает бот RoketBot).
  * Ответ — сериализованный HashMap {Status: True/False, Message}
  * (клиент ждёт Status="True").
  */
 public class UploadScreenShot extends HttpServlet {
 
+    @Override
+    public void init() throws ServletException {
+        // Корень веб-приложения: сюда (папка W2200_screens) пишутся
+        // скриншоты. Файлы из корня сервера Tomcat отдаёт по HTTP
+        // напрямую (http://сервер:порт/W2200_screens/<имя>) БЕЗ входа
+        // на портал — так последний скрин забирает бот RoketBot.
+        // Запакованный WAR без распаковки -> getRealPath вернёт null ->
+        // храним по прежней цепочке каталогов (servers_options).
+        W2200Status.setWebappRoot(getServletContext().getRealPath("/"));
+    }
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
         try {

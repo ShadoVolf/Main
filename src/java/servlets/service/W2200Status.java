@@ -29,11 +29,18 @@ import servlets.Options.NPK2ServerConstants;
  *
  * Хранение:
  *   - строки состояния -> таблица w2200_status (по строке на камеру);
- *   - скриншот -> диск, каталог W2200_SCREENS_DIRECTORY из servers_options
- *     (та же таблица, что и каталоги синхронизации; создаётся при
- *     отсутствии), метаданные -> таблица w2200_screens;
+ *   - скриншот -> диск, папка W2200_screens в КОРНЕ сервера (корень
+ *     веб-приложения Main, передаётся сервлетом UploadScreenShot;
+ *     корень недоступен — W2200_SCREENS_DIRECTORY из servers_options,
+ *     затем SYNC_FILES_DIRECTORY/W2200_screens как раньше), метаданные ->
+ *     таблица w2200_screens;
+ *   - файлы из папки КОРНЯ сервера отдаются по HTTP НАПРЯМУЮ (Tomcat
+ *     отдаёт статику: http://сервер:порт/W2200_screens/<имя>.png) БЕЗ
+ *     входа на портал — так последний скрин забирает бот RoketBot
+ *     (команда «скрин <№>»);
  *   - просмотр: web/w2200.jsp (модуль «Состояние установки W2200»),
- *     web/w2200Shot.jsp отдаёт PNG по ID, psiInstallations.jsp показывает
+ *     web/w2200Shot.jsp отдаёт PNG по ID (читает все места хранения —
+ *     и корень, и прежние каталоги), psiInstallations.jsp показывает
  *     последнее состояние в дашборде установок.
  *
  * Java 1.7 (сервер), без внешних библиотек.
@@ -64,6 +71,33 @@ public class W2200Status {
             = new java.util.concurrent.ConcurrentHashMap<String, String>();
     /** Кэш заполнен из БД (сброс при перезапуске сервера не критичен). */
     private static volatile boolean statusCacheLoaded = false;
+
+    /**
+     * Папка скриншотов в КОРНЕ сервера (корне веб-приложения Main):
+     * файлы из неё Tomcat отдаёт по HTTP напрямую
+     * (http://сервер:порт/W2200_screens/<имя>) БЕЗ входа на портал —
+     * так картинку забирает бот RoketBot (команда «скрин <№>»).
+     */
+    public static final String SCREENS_FOLDER = "W2200_screens";
+
+    /**
+     * Корень веб-приложения (каталог, куда Main развёрнут в Tomcat):
+     * передаётся сервлетом UploadScreenShot при старте —
+     * getServletContext().getRealPath("/"). NULL — приложение развёрнуто
+     * запакованным WAR-архивом без распаковки: скриншоты храним как
+     * раньше (каталоги из servers_options).
+     */
+    private static volatile String WEBAPP_ROOT = null;
+
+    /** Корень веб-приложения от сервлета UploadScreenShot (getRealPath). */
+    public static void setWebappRoot(String root) {
+        WEBAPP_ROOT = (root == null) ? null : root.trim();
+    }
+
+    /** Корень веб-приложения (null — не передан сервлетом). */
+    public static String getWebappRoot() {
+        return WEBAPP_ROOT;
+    }
 
     /**
      * Обработка одного запроса клиента. Различает состояние и скриншот
@@ -285,7 +319,8 @@ public class W2200Status {
     private static final int STATUS_CACHE_ROWS = 500;
 
     /**
-     * Сохранение скриншота: PNG на диск + строка в w2200_screens.
+     * Сохранение скриншота: PNG на диск (папка W2200_screens в КОРНЕ
+     * сервера — см. screensDirectory) + строка в w2200_screens.
      *
      * @return true при успехе
      */
@@ -343,12 +378,36 @@ public class W2200Status {
     }
 
     /**
-     * Каталог скриншотов W2200: W2200_SCREENS_DIRECTORY из servers_options
-     * (fallback: подкаталог W2200_Screens внутри каталога файлов
-     * синхронизации; при полном отсутствии - W2200_Screens в текущем
-     * каталоге сервера).
+     * Каталог записи скриншотов — ОСНОВНОЕ место: папка W2200_screens в
+     * КОРНЕ сервера (корне веб-приложения Main, см. setWebappRoot).
+     * Файл из неё доступен по HTTP напрямую
+     * (http://сервер:порт/W2200_screens/<имя>) БЕЗ входа на портал.
+     *
+     * Корень недоступен (приложение развёрнуто запакованным WAR-архивом
+     * без распаковки, getRealPath вернул null) -> прежняя цепочка
+     * каталогов из servers_options (см. screensDirectoryLegacy):
+     * именно так локально получалось «Server\W2200_screens» — подкаталог
+     * каталога файлов синхронизации, относительный путь зависел от
+     * рабочего каталога Tomcat.
      */
     public static String screensDirectory() {
+        String root = getWebappRoot();
+        if (root != null && root.length() > 0) {
+            String clean = root.replaceAll("[\\\\/]+$", "");
+            if (clean.length() > 0) {
+                return clean + File.separator + SCREENS_FOLDER;
+            }
+        }
+        return screensDirectoryLegacy();
+    }
+
+    /**
+     * Прежняя цепочка каталогов скриншотов (когда корень веб-приложения
+     * недоступен): W2200_SCREENS_DIRECTORY из servers_options ->
+     * SYNC_FILES_DIRECTORY/W2200_screens -> относительная W2200_screens
+     * (разрешается от рабочего каталога сервера).
+     */
+    private static String screensDirectoryLegacy() {
         try {
             HashMap dirs = NPK2ServerConstants.get_SERVER_DIRECTORY();
             if (dirs != null) {
@@ -358,12 +417,82 @@ public class W2200Status {
                 }
                 Object sync = dirs.get("SYNC_FILES_DIRECTORY");
                 if (sync != null && sync.toString().trim().length() > 0) {
-                    return sync.toString().trim() + File.separator + "W2200_Screens";
+                    String clean = sync.toString().trim().replaceAll("[\\\\/]+$", "");
+                    return clean + File.separator + SCREENS_FOLDER;
                 }
             }
         } catch (Throwable ignore) {
         }
-        return "W2200_Screens";
+        return SCREENS_FOLDER;
+    }
+
+    /**
+     * Все места, где при ЧТЕНИИ ищется файл скриншота (по порядку):
+     * корень сервера (папка W2200_screens) + прежний каталог. Прежние
+     * файлы («Server\W2200_screens» и др.) остаются доступными в портале
+     * и через w2200Shot.jsp.
+     */
+    public static File[] screenSearchDirs() {
+        java.util.ArrayList list = new java.util.ArrayList();
+        addDir(list, screensDirectory());
+        String legacy = screensDirectoryLegacy();
+        if (!legacy.equals(screensDirectory())) {
+            addDir(list, legacy);
+        }
+        File[] out = new File[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            out[i] = (File) list.get(i);
+        }
+        return out;
+    }
+
+    private static void addDir(java.util.ArrayList list, String dir) {
+        if (dir == null || dir.trim().length() == 0) {
+            return;
+        }
+        File d = new File(dir.trim());
+        try {
+            for (int i = 0; i < list.size(); i++) {
+                if (((File) list.get(i)).getCanonicalPath().equals(
+                        d.getCanonicalPath())) {
+                    return;                                   // уже есть
+                }
+            }
+        } catch (Throwable ignore) {
+            // не удалось сравнить пути — добавляем как есть
+        }
+        list.add(d);
+    }
+
+    /**
+     * Поиск файла скриншота по имени во всех местах хранения. Найденный
+     * файл — с любого места (и из корня, и из прежних каталогов);
+     * не найден — файл в ОСНОВНОМ месте (для сообщения об ошибке с
+     * путём, куда сервер пишет).
+     */
+    public static File findScreenFile(String fileName) {
+        String safe = new File(fileName == null ? "" : fileName).getName();
+        File[] dirs = screenSearchDirs();
+        for (int i = 0; i < dirs.length; i++) {
+            File f = new File(dirs[i], safe);
+            if (f.exists() && f.isFile()) {
+                return f;
+            }
+        }
+        return new File(dirs.length > 0 ? dirs[0] : new File("."), safe);
+    }
+
+    /** Каталоги поиска одним текстом — для сообщений об ошибке/диагностики. */
+    public static String searchDirsText() {
+        File[] dirs = screenSearchDirs();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < dirs.length; i++) {
+            if (sb.length() > 0) {
+                sb.append("; ");
+            }
+            sb.append(dirs[i].getAbsolutePath());
+        }
+        return sb.toString();
     }
 
     private static String nvl(Object o) {
