@@ -7,6 +7,9 @@ package servlets.service;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Vector;
@@ -34,14 +37,24 @@ import servlets.Options.NPK2ServerConstants;
  *     корень недоступен — W2200_SCREENS_DIRECTORY из servers_options,
  *     затем SYNC_FILES_DIRECTORY/W2200_screens как раньше), метаданные ->
  *     таблица w2200_screens;
+ *   - ПОСЛЕДНИЙ текущий скрин -> НОВАЯ таблица w2200_last_screen:
+ *     название файла (FileName) + картинка (ScreenShot, PNG в MEDIUMBLOB),
+ *     одна строка на установку (PRIMARY KEY Program_ID), перезапись
+ *     (storeScreen -> storeLastScreen). Таблицу пишут ОБА типа
+ *     синхронизации: клиент JavaSync (этот сервлетный путь — UploadScreenShot)
+ *     и TCH2200 (ветка feat/w2200-status-screens-tables — пишет напрямую
+ *     в MySQL, без сервлета); чтение — w2200Shot.jsp сначала берёт
+ *     картинку из этой таблицы (findScreenBytes) и только при её
+ *     отсутствии — файл с диска (скрин из таблицы, а не с сервера);
  *   - файлы из папки КОРНЯ сервера отдаются по HTTP НАПРЯМУЮ (Tomcat
  *     отдаёт статику: http://сервер:порт/W2200_screens/<имя>.png) БЕЗ
  *     входа на портал — так последний скрин забирает бот RoketBot
  *     (команда «скрин <№>»);
  *   - просмотр: web/w2200.jsp (модуль «Состояние установки W2200»),
  *     web/w2200Shot.jsp отдаёт PNG по ID (читает все места хранения —
- *     и корень, и прежние каталоги), psiInstallations.jsp показывает
- *     последнее состояние в дашборде установок.
+ *     и таблицу w2200_last_screen, и корень, и прежние каталоги),
+ *     psiInstallations.jsp показывает последнее состояние в дашборде
+ *     установок.
  *
  * Java 1.7 (сервер), без внешних библиотек.
  */
@@ -51,6 +64,16 @@ public class W2200Status {
     public static final String TABLE_STATUS = "w2200_status";
     /** Имя таблицы журнала скриншотов. */
     public static final String TABLE_SCREENS = "w2200_screens";
+    /**
+     * Имя НОВОЙ таблицы последнего текущего скрина установки:
+     * название файла (FileName) + картинка (ScreenShot, PNG в MEDIUMBLOB),
+     * одна строка на установку (PRIMARY KEY Program_ID). Пишут ОБА типа
+     * синхронизации — клиент JavaSync (сервлет UploadScreenShot ->
+     * storeScreen/storeLastScreen) и TCH2200 (прямо в MySQL); читает
+     * w2200Shot.jsp (скрин из таблицы, а не с диска сервера). Миграция:
+     * sql/2026-12-28_w2200_last_screen.sql.
+     */
+    public static final String TABLE_LAST_SCREEN = "w2200_last_screen";
     /**
      * Максимум камер у одной установки W2200. У установки физически не
      * больше двух камер; строки с Camera > 2 — ошибка определения у
@@ -368,6 +391,11 @@ public class W2200Status {
             sav.put("ServerTime", Utils.ServerDate.get());
             SaveIntoBase t = new SaveIntoBase("mySql", TABLE_SCREENS);
             t.insert(sav);
+            // последний текущий скрин — в НОВУЮ таблицу w2200_last_screen
+            // (название файла + картинка; для обоих типов синхронизации —
+            // сюда же пишет и TCH2200 напрямую в MySQL): в БД всегда
+            // последний скрин установки
+            storeLastScreen(data, png, safeName);
             return true;
         } catch (Throwable t) {
             LogError log = new LogError();
@@ -375,6 +403,107 @@ public class W2200Status {
             log.ErrorMail("W2200: не сохранён скриншот " + fileName + ": " + t);
             return false;
         }
+    }
+
+    /**
+     * Последний текущий скрин установки — в НОВУЮ таблицу w2200_last_screen.
+     *
+     * Одна строка на установку (PRIMARY KEY Program_ID), перезапись
+     * ON DUPLICATE KEY UPDATE: в БД всегда ПОСЛЕДНИЙ скрин — название
+     * файла (FileName) и картинка (ScreenShot, PNG в MEDIUMBLOB). Таблицу
+     * пишут ОБА типа синхронизации: этот путь (клиент JavaSync присылает
+     * скрин на сервлет UploadScreenShot) и TCH2200 (пишет напрямую в
+     * MySQL, ветка feat/w2200-status-screens-tables); w2200Shot.jsp
+     * отдаёт скрины из этой таблицы (findScreenBytes), fallback — файл
+     * на диске. Сбой записи не влияет на приём скриншота (файл и строка
+     * w2200_screens уже записаны) — только запись в журнал ошибок.
+     */
+    private void storeLastScreen(HashMap data, byte[] png, String safeName) {
+        String pid = nvl(data.get("ID"));
+        if (pid.length() == 0) {
+            // без Program_ID (ID установки) строку последнего скрина
+            // не пишем — ключ таблицы не определён
+            return;
+        }
+        Connection base = null;
+        PreparedStatement ps = null;
+        try {
+            base = Admin.DB.Connect.Connect.getConnection("mySql");
+            ps = base.prepareStatement(
+                    "INSERT INTO `" + TABLE_LAST_SCREEN + "` "
+                    + "(`Program_ID`, `Serial`, `IP`, `FileName`, `Size`, "
+                    + "`ScreenShot`, `DateTime`, `ServerTime`) "
+                    + "VALUES (?,?,?,?,?,?,?,?) "
+                    + "ON DUPLICATE KEY UPDATE `Serial`=VALUES(`Serial`), "
+                    + "`IP`=VALUES(`IP`), `FileName`=VALUES(`FileName`), "
+                    + "`Size`=VALUES(`Size`), `ScreenShot`=VALUES(`ScreenShot`), "
+                    + "`DateTime`=VALUES(`DateTime`), `ServerTime`=VALUES(`ServerTime`)");
+            ps.setString(1, pid);
+            ps.setString(2, nvl(data.get("Serial")));
+            ps.setString(3, nvl(data.get("IP")));
+            ps.setString(4, safeName);
+            ps.setInt(5, png.length);
+            ps.setBytes(6, png);
+            ps.setString(7, nvl(data.get("DateTime")));
+            ps.setString(8, Utils.ServerDate.get());
+            ps.executeUpdate();
+        } catch (Throwable t) {
+            LogError log = new LogError();
+            log.ErrorLog("W2200: не записан последний скрин в "
+                    + TABLE_LAST_SCREEN + " (" + safeName + "): " + t);
+        } finally {
+            try { if (ps != null) { ps.close(); } } catch (Throwable ignore) { }
+            try { if (base != null) { base.close(); } } catch (Throwable ignore) { }
+        }
+    }
+
+    /**
+     * Картинка последнего текущего скрина из таблицы w2200_last_screen —
+     * по установке (Program_ID) и имени файла (FileName).
+     *
+     * Вызывает w2200Shot.jsp ПЕРВЫМ делом (скрин берётся из таблицы, а не
+     * с сервера/диска); null — строки нет (запрошен скрин из истории,
+     * не последний; таблица ещё не создана миграцией) — тогда вызывающий
+     * читает файл с диска, как раньше. Имя файла очищается от пути
+     * (защита от «..» — как findScreenFile).
+     */
+    public static byte[] findScreenBytes(String programId, String fileName) {
+        if (programId == null || programId.trim().length() == 0
+                || fileName == null || fileName.trim().length() == 0) {
+            return null;
+        }
+        String safe = new File(fileName.trim()).getName();
+        if (safe.length() == 0) {
+            return null;
+        }
+        Connection base = null;
+        PreparedStatement ps = null;
+        try {
+            base = Admin.DB.Connect.Connect.getConnection("mySql");
+            ps = base.prepareStatement(
+                    "SELECT `ScreenShot` FROM `" + TABLE_LAST_SCREEN + "` "
+                    + "WHERE `Program_ID` = ? AND `FileName` = ?");
+            ps.setString(1, programId.trim());
+            ps.setString(2, safe);
+            ResultSet rs = ps.executeQuery();
+            try {
+                if (rs.next()) {
+                    byte[] b = rs.getBytes(1);
+                    if (b != null && b.length > 0) {
+                        return b;
+                    }
+                }
+            } finally {
+                rs.close();
+            }
+        } catch (Throwable ignore) {
+            // таблицы может не быть (миграция 2026-12-28 не выполнена) —
+            // вернём null, вызывающий возьмёт файл с диска, как раньше
+        } finally {
+            try { if (ps != null) { ps.close(); } } catch (Throwable ignore) { }
+            try { if (base != null) { base.close(); } } catch (Throwable ignore) { }
+        }
+        return null;
     }
 
     /**
