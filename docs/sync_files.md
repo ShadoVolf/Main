@@ -246,3 +246,45 @@ file from server» и молча считает, что «строк: 0»/«ср
 `TestSetupFilesServlet`, `Get_Setup_Files_Table`, `Send_Setup_File`)
 повторяются один раз (`SendDataRead`) — обрыв не должен оставлять цикл
 без набора; записывающие вызовы не повторяются (возможен двойной перенос).
+
+### OutOfMemoryError в Get_Setup_Files_Table / TestSetupFilesServlet (исправление 2026-12-28)
+
+**Симптом (журнал сервера, 28.12 10:29–10:31):** оба сервлета отвечали
+`ошибка обработки запроса — OutOfMemoryError: Java heap space` — механизм
+`ServletError.report` показал причину (до 25.12 исключение уходило молча),
+но память закончилась ещё при чтении таблицы.
+
+**Причина.** Чтение набора файлов шло через
+`GetElementsArray.GetElementsHashMap` — запрос строился как
+`Select * from Setup_Machine_Files ...`, при том что вызывающему коду нужны
+были только текстовые поля (`ID/FileName/Path/MD5/Status/...`). У таблиц
+`Setup_Machine_Files` и `Setup_Machine_Files_New` есть BLOB-колонка `File` —
+содержимое файла набора, и MySQL Connector/J по умолчанию читает ВЕСЬ
+результат в память клиента, включая BLOB всех строк: «Select *» выгружал в
+кучу сразу содержимое ВСЕХ файлов набора (набор `Setup_M_Type=27` — MDB и
+другие тяжёлые файлы). Один-два запроса — и heap исчерпан: падали
+`Get_Setup_Files_Table` (таблица набора для скачивания) и
+`TestSetupFilesServlet` (`Files.testSetupFiles` — читал оба набора:
+основной и staging `Setup_Machine_Files_New`).
+
+**Правка.** `GetElementsArray` строит ЯВНЫЙ список колонок из Fields
+(helper `selectColumns`; для MySQL — в обратных кавычках, для
+MSSQL/Access — в квадратных): `Select \`ID\`,\`FileName\`,... from ...`.
+В проекте ДВЕ копии класса — исправлены ОБЕ: `servlets.service`
+(Get_Setup_Files_Table, w2200-страницы) и `Admin.DB.Read` (её читают
+`Files.testSetupFiles`/`Sync_Setup_Files` и `SetupFilesAdmin` — сторож
+TestSetupFilesServlet до исправления оставался на «Select *» именно в ней).
+BLOB-колонка в запрос не попадает вообще — сервлеты читают только
+метаданные строк. Fields не задан (нужно всё сразу, как `WriteRunsW2200`
+для Access-таблиц) — прежнее `Select *`, список полей строится из
+метаданных результата. Затронуты оба генератора SQL: `GetElementsHashMap`
+и `GetElementsVector` (включая ветку без условий отбора). Исправление
+охватило сразу все читатели наборов: `Get_Setup_Files_Table`,
+`TestSetupFilesServlet`/`Files.testSetupFiles`,
+`Sync_Setup_Files_Servlet`/`Files.Sync_Setup_Files`,
+`SetupFilesAdmin` (страница «Файлы установки» — список staging и основного
+набора), `Files.setupFileExistsInMain`/`copySetupFileFromNew`.
+
+**Проверка.** ECJ 1.7 — весь `src/java`, 356 классов, 0 ошибок; Java-
+фрагменты w2200/w2200Data/w2200Shot.jsp компилируются; `dist/Main.war`
+пересобран.

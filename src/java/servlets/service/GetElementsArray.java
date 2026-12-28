@@ -33,6 +33,44 @@ public class GetElementsArray extends Connect{
      public GetElementsArray(String Table){
         this.Table=Table;
     }
+
+    /**
+     * Список колонок запроса SELECT: явные колонки из Fields (закавыченные
+     * по типу БД) либо «*», если Fields не задан (тогда список полей
+     * строится из метаданных результата).
+     *
+     * ВАЖНО — почему НЕ «Select *»: у таблиц Setup_Machine_Files и
+     * Setup_Machine_Files_New есть BLOB-колонка File (содержимое файлов
+     * набора). MySQL Connector/J по умолчанию ЧИТАЕТ ВЕСЬ результат в
+     * память клиента, включая BLOB всех строк, даже если код дальше
+     * берёт только rs.getString("FileName") — «Select *» по таблице
+     * набора выгружал в кучу СОДЕРЖИМОЕ ВСЕХ файлов сразу и валил сервлет
+     * OutOfMemoryError: Java heap space (Get_Setup_Files_Table,
+     * TestSetupFilesServlet — журнал 28.12). Явный список колонок тянет
+     * только текстовые поля, BLOB не выбирается вообще.
+     */
+    private String selectColumns(Vector Fields){
+        if (Fields == null || Fields.isEmpty()){
+            return "*";
+        }
+        StringBuilder cols = new StringBuilder();
+        for (Iterator it = Fields.iterator(); it.hasNext();){
+            Object f = it.next();
+            if (cols.length() > 0){
+                cols.append(",");
+            }
+            if (DBType != null && (DBType.equals("MSSql") || DBType.equals("Access"))){
+                cols.append("[").append(f.toString()).append("]");
+            }
+            else if (DBType != null && DBType.equals("mySql")){
+                cols.append("`").append(f.toString()).append("`");
+            }
+            else {
+                cols.append(f.toString());
+            }
+        }
+        return cols.toString();
+    }
    
     /**
      *
@@ -132,7 +170,7 @@ public class GetElementsArray extends Connect{
         }
         else{
           
-           sql="Select * from ";
+           sql="Select "+selectColumns(Fields)+" from ";
          if (DBType.equals("MSSql") || DBType.equals("Access") ){
          sql=sql+"[";   
         }
@@ -196,7 +234,7 @@ public class GetElementsArray extends Connect{
          sql=sql+" ";    
         } 
         else {
-         sql="Select * from ";
+         sql="Select "+selectColumns(Fields)+" from ";
          if (DBType.equals("MSSql") || DBType.equals("Access") ){
          sql=sql+"[";   
         }
@@ -357,7 +395,7 @@ public Vector GetDistinctElements (HashMap usl,String ID){
      */
     public  Vector GetElementsHashMap(HashMap usl ,Vector Fields, Integer Begin,Integer Limit, Connection base, String SortWay) throws SQLException{
      Vector data= new Vector();
-        String sql="Select * from ";
+        String sql="Select "+selectColumns(Fields)+" from ";
          if (DBType.equals("MSSql") || DBType.equals("Access") ){
          sql=sql+"[";   
         }

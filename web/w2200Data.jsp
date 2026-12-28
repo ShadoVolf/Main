@@ -12,6 +12,16 @@
     - installations: справочник установок (Program_Options_ID), у которых
       есть записи w2200_status (обычно W2200).
 
+  СЕРИЙНЫЙ НОМЕР УСТАНОВКИ (28.12.2026): карточки страницы «Состояние
+  W2200» показывались только по номеру из Program_ID — рядом выводится
+  серийный номер установки из справочника Program_Options_ID (колонка
+  Serial заполняется при регистрации установки по IP+Type+Serial, см.
+  servlets.programs.programs.regProgram). Один запрос ID+Serial — на все
+  установки сразу; отсутствует (нет записи в справочнике) — пусто, на
+  странице показывается только номер. В JSON добавлены поля
+  installations[].serial и screens[].serial (обратно-совместимо: старые
+  читатели их просто не читают).
+
   Данные пишутся клиентом JavaSync_New (цикл ScreenShotSync) через сервлет
   UploadScreenShot -> servlets.service.W2200Status.
 
@@ -73,6 +83,33 @@
         } catch (Exception e) { }
         return 0;
     }
+
+    /* Серийный номер установки по Program_ID — из справочника
+     * Program_Options_ID (колонка Serial, заполняется при регистрации
+     * установки). Ранее номер установки на странице «Состояние W2200»
+     * выводился только по Program_ID — теперь рядом показывается и
+     * серийный. Один запрос на все Program_ID сразу (только колонки
+     * ID+Serial), кэш — в вызывающем коде на каждый опрос страницы. */
+    private static HashMap readSerials(){
+        HashMap serials = new HashMap();
+        try {
+            GetElementsArray t = new GetElementsArray("mySql", "Program_Options_ID");
+            Vector fields = new java.util.Vector();
+            fields.addElement("ID");
+            fields.addElement("Serial");
+            HashMap usl = new HashMap();
+            usl.put("Sort", "0");
+            Vector rows = t.GetElementsHashMap(usl, fields, 0, 0);
+            for (int i = 0; i < rows.size(); i++){
+                HashMap r = (HashMap) rows.get(i);
+                serials.put(nv(r.get("ID")), nv(r.get("Serial")));
+            }
+        } catch (Throwable e) {
+            /* справочник недоступен — серийный номер не показываем,
+             * остальная страница работает как раньше */
+        }
+        return serials;
+    }
 %>
 <%
     // ===== Авторизация =====
@@ -94,6 +131,8 @@
     // statusMap: Program_ID -> (Camera -> последняя запись)
     HashMap statusMap = new HashMap();
     HashMap installNames = new HashMap();  // Program_ID -> ip
+    // Program_ID -> серийный номер установки (Program_Options_ID.Serial)
+    HashMap serials = readSerials();
     String dbError = "";   // ошибка чтения w2200_status
     String scrError = "";  // ошибка чтения w2200_screens
     try {
@@ -185,6 +224,8 @@
         if (!firstInst) j.append(",");
         firstInst = false;
         j.append("{\"id\":\"").append(jesc(pid)).append("\"");
+        // серийный номер установки — рядом с номером из Program_ID
+        j.append(",\"serial\":\"").append(jesc(serials.get(pid))).append("\"");
         j.append(",\"ip\":\"").append(jesc(installNames.get(pid))).append("\",");
         // камеры отсортированы по номеру
         java.util.TreeMap sorted = new java.util.TreeMap();
@@ -236,6 +277,8 @@
         String dateTime = nv(r.get("ServerTime")).length() > 0 ? nv(r.get("ServerTime")) : nv(r.get("DateTime"));
         j.append("{\"id\":\"").append(jesc(r.get("ID"))).append("\"");
         j.append(",\"programId\":\"").append(jesc(r.get("Program_ID"))).append("\"");
+        // серийный номер установки по Program_ID (для подписи скриншота)
+        j.append(",\"serial\":\"").append(jesc(serials.get(nv(r.get("Program_ID"))))).append("\"");
         j.append(",\"ip\":\"").append(jesc(r.get("IP"))).append("\"");
         j.append(",\"fileName\":\"").append(jesc(r.get("FileName"))).append("\"");
         j.append(",\"size\":\"").append(jesc(r.get("Size"))).append("\"");

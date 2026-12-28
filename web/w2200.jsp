@@ -7,6 +7,10 @@
       температуры Set/Actual, признак тревоги OK/WARNING/ERROR
       (превышение |Set-Actual| > dt дольше deltaTime/ErrorTime — клиент
       JavaSync_New контролирует и присылает в поле Alarm);
+    - серийный номер установки РЯДОМ с номером из Program_ID (28.12.2026:
+      раньше карточка показывала только Program_ID; серийный берётся из
+      справочника Program_Options_ID — поле installations[].serial
+      JSON w2200Data.jsp; нет записи — показывается только номер);
     - галерею последних скриншотов экрана установки: аннотированные PNG
       (рамки вокруг индикаторов и полей, подписи «Работаем/Стоим» и
       температур) — по клику открывается полноразмерный скриншот
@@ -212,7 +216,9 @@ function render(d){
   var ih = "";
   for (var i = 0; i < (d.installations || []).length; i++){
     var inst = d.installations[i];
-    ih += '<div class="inst"><div class="iname">Установка №' + esc(inst.id) + ' <span class="mach">(' + esc(inst.ip) + ')</span></div>';
+    ih += '<div class="inst"><div class="iname">Установка №' + esc(inst.id) +
+      (inst.serial ? ' <span class="mach">серийный №' + esc(inst.serial) + '</span>' : '') +
+      ' <span class="mach">(' + esc(inst.ip) + ')</span></div>';
     for (var c = 0; c < (inst.cameras || []).length; c++){
       var cam = inst.cameras[c];
       ih += '<div class="cam">'
@@ -241,7 +247,8 @@ function render(d){
     sh += '<div class="shot"><a href="w2200Shot.jsp?ID=' + encodeURIComponent(sc.id) + '" target="_blank">'
       + '<img loading="lazy" src="w2200Shot.jsp?ID=' + encodeURIComponent(sc.id) + '&amp;thumb=1" alt="Скриншот ' + esc(sc.dateTime) + '">'
       + '</a><div class="cap"><b>' + esc(sc.dateTime) + '</b>'
-      + '<span>' + (sc.ip ? esc(sc.ip) + ' · ' : '') + fmtSize(sc.size) + '</span>'
+      + '<span>№' + esc(sc.programId) + (sc.serial ? ' · сер. ' + esc(sc.serial) : '') +
+        (sc.ip ? ' · ' + esc(sc.ip) : '') + (fmtSize(sc.size) ? ' · ' + fmtSize(sc.size) : '') + '</span>'
       + '<span class="flag ' + flagCls + '">' + flagTxt + '</span></div></div>';
   }
   el("screens").innerHTML = sh || '<div class="empty">Скриншоты ещё не получены. Они появятся после первого цикла скриншотов клиента (интервал ScreenShotIntervalMin, мин).</div>';
@@ -252,7 +259,8 @@ function render(d){
     var inst = d.installations[i];
     for (var c = 0; c < (inst.cameras || []).length; c++){
       var cam = inst.cameras[c];
-      rows += '<tr><td>' + esc(cam.dateTime) + '</td><td>№' + esc(inst.id) + '</td><td>' + esc(cam.camera) + '</td>'
+      rows += '<tr><td>' + esc(cam.dateTime) + '</td><td>№' + esc(inst.id) +
+        (inst.serial ? ' · сер. ' + esc(inst.serial) : '') + '</td><td>' + esc(cam.camera) + '</td>'
         + '<td>' + esc(stRu(cam)) + '</td><td>' + (cam.set ? esc(cam.set) : "—") + '</td><td>' + (cam.actual ? esc(cam.actual) : "—") + '</td>'
         + '<td>' + (diffOf(cam) || "—") + '</td>'
         + '<td><span class="alm ' + almClass(cam.alarm) + '">' + esc(cam.alarm || "OK") + '</span></td></tr>';
