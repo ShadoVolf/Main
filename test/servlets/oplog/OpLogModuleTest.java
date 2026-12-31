@@ -199,7 +199,7 @@ public class OpLogModuleTest {
             log.error("Test", "fail", "действие", ex);
         }
         log.event("WARN", "SECURITY", "CheckUser", "login", "user1", "10.0.0.1", "вход", null);
-        Thread.sleep(700L);                       // дозревание события stderr (flushIntervalMs=50)
+        //Thread.sleep(700L);                       // дозревание события stderr (flushIntervalMs=50)
         assertTrue(log.flush(10000L));
         List<OpLogEvent> rows = log.recent(50);
         assertEquals("rows=" + rows, 4, rows.size());
