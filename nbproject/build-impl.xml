@@ -879,12 +879,6 @@ exists or setup the property manually. For example like this:
                 COMPILATION SECTION
             -->
     <target depends="init" if="no.dist.ear.dir" name="deps-module-jar" unless="no.deps">
-        <ant antfile="${project.JavaMarker}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaMarker-1}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
         <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="jar">
             <property name="deploy.on.save" value="false"/>
         </ant>
@@ -908,12 +902,6 @@ exists or setup the property manually. For example like this:
         </ant>
     </target>
     <target depends="init" if="dist.ear.dir" name="deps-ear-jar" unless="no.deps">
-        <ant antfile="${project.JavaMarker}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaMarker-1}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
         <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="jar">
             <property name="deploy.on.save" value="false"/>
         </ant>
@@ -1085,11 +1073,9 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${libs.ApacheFileUpload.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.CommonS2.4.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.Mail1.6.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
-        <copyfiles files="${reference.JavaMarker.jar}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.MSSQL4.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaMarker.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaSearch.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaOld.jar}" todir="${build.web.dir}//"/>
@@ -1108,7 +1094,6 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${libs.MSSQL4.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaMarker.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaSearch.jar}" todir="${build.web.dir}//"/>
         <copyfiles files="${reference.JavaOld.jar}" todir="${build.web.dir}//"/>
@@ -1529,8 +1514,6 @@ exists or setup the property manually. For example like this:
                 CLEANUP SECTION
             -->
     <target depends="init" name="deps-clean" unless="no.deps">
-        <ant antfile="${project.JavaMarker}/build.xml" inheritall="false" target="clean"/>
-        <ant antfile="${project.JavaMarker-1}/build.xml" inheritall="false" target="clean"/>
         <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="clean"/>
         <ant antfile="${project.JavaNomenklatura}/build.xml" inheritall="false" target="clean"/>
         <ant antfile="${project.JavaOld}/build.xml" inheritall="false" target="clean"/>
