@@ -188,7 +188,6 @@ public class OpLogModuleTest {
         assertEquals("\"a b\"", OpLogCsv.row("a\nb"));
     }
     public void writeFlushQuery() throws Exception {
-    public void writeFlushQuery() throws Exception {
         OpLog log = OpLog.start(cfg("main", 4000), null);
         assertTrue("startError: " + log.getStartError(), log.isActive());
         assertTrue(System.err instanceof StderrTap);
