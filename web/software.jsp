@@ -1,4 +1,4 @@
-<%@page import="servlets.User"%>
+<%@page import="Login.User"%>
 <%@page import="servlets.GetLastPo"%>
 <%@page import="servlets.GetPoSubRazdel"%>
 <%@page import="java.util.Vector"%>

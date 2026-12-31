@@ -93,7 +93,7 @@ JSP-страница (представление) → Ajax к сервлету �
 | `servlets.oplog` | журнал операций/ошибок в SQLite (docs/oplog.md) |
 | `servlets.SyncFiles` | файлы установки и синхронизация файлов (docs/sync_files.md) |
 | `servlets.marker`, `marker` | маркировка: журнал, скрипты, картинки (docs/marker.md) |
-| `servlets.psijournal`, `servlets.Ugol`, `servlets.Statistic` | журналы ПСИ, углы, статистика |
+| `servlets.psijournal`, `servlets.Ugol`, `servlets.Statistic` | журналы ПСИ и угла (psi.jsp/psiData.jsp, docs/psi_ugol_journals.md), точность настройки на главной, статистика |
 | `servlets.measure`, `Measure`, `MSK` | измерения, МСК, VNA |
 | `servlets.nomenklatura`, `RQ`, `Spektr` | номенклатура, РК, спектры |
 | `servlets.programs`, `servlets.po` | программы установок, ПО |

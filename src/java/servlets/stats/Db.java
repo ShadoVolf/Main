@@ -15,13 +15,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Мини-слой доступа к MySQL: все значения — только через параметры
+ * Мини-слой доступа к MySQL (используется модулями stats и psijournal;
+ * с 01.01.2027 класс публичный — общий доступ к БД для веб-модулей): все значения — только через параметры
  * PreparedStatement, соединение закрывается на всех путях (try/finally).
  *
  * Имена таблиц/сортировки, попадающие в текст SQL, проверяются
  * методом ident() (белый список символов), а не подстановкой значений.
  */
-final class Db {
+public final class Db {
 
     private Db() {
     }
@@ -32,7 +33,7 @@ final class Db {
     }
 
     /** Безопасный идентификатор: буквы/цифры/подчёркивание, иначе исключение. */
-    static String ident(String name) {
+    public static String ident(String name) {
         if (name == null || name.isEmpty()) {
             throw new IllegalArgumentException("пустой идентификатор");
         }
@@ -46,7 +47,7 @@ final class Db {
     }
 
     /** Список строк-карт (ключи — имена колонок в их регистре). */
-    static List<Map<String, Object>> query(String sql, Object... params) throws SQLException {
+    public static List<Map<String, Object>> query(String sql, Object... params) throws SQLException {
         Connection con = null;
         try {
             con = open();
@@ -85,7 +86,7 @@ final class Db {
     }
 
     /** Одно значение (первая строка, первая колонка) или null. */
-    static Object scalar(String sql, Object... params) throws SQLException {
+    public static Object scalar(String sql, Object... params) throws SQLException {
         Connection con = null;
         try {
             con = open();
@@ -113,7 +114,7 @@ final class Db {
     }
 
     /** INSERT/UPDATE/DELETE; возвращает число изменённых строк. */
-    static int update(String sql, Object... params) throws SQLException {
+    public static int update(String sql, Object... params) throws SQLException {
         Connection con = null;
         try {
             con = open();
@@ -136,7 +137,7 @@ final class Db {
     }
 
     /** Существует ли таблица (information_schema текущей БД). */
-    static boolean tableExists(Connection con, String table) throws SQLException {
+    public static boolean tableExists(Connection con, String table) throws SQLException {
         Object v = scalar(con, "SELECT COUNT(*) FROM information_schema.TABLES"
                 + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", table);
         return v != null && Long.parseLong(String.valueOf(v)) > 0;
@@ -161,7 +162,7 @@ final class Db {
     }
 
     /** Первое значение строки или null. */
-    static Object first(List<Map<String, Object>> rows) {
+    public static Object first(List<Map<String, Object>> rows) {
         return rows.isEmpty() ? null : rows.get(0).values().iterator().next();
     }
 }

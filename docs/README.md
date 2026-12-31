@@ -22,6 +22,7 @@
 | Авторизация (WebAuthCheck, сессии) | [web_auth.md](web_auth.md) |
 | Журнал операций и ошибок (SQLite) | [oplog.md](oplog.md) |
 | Маркировка (веб-просмотр вместо апплета) | [marker.md](marker.md) |
+| Журналы ПСИ и угла + точность настройки | [psi_ugol_journals.md](psi_ugol_journals.md) |
 | Статистика, спецификации, задания Rocket.Chat | [stats_specs_rocket.md](stats_specs_rocket.md) |
 | Файловый архив установок | [file_archive.md](file_archive.md) |
 | Синхронизация файлов установки | [sync_files.md](sync_files.md) |
@@ -36,6 +37,7 @@
 - [changes_2026-12-31_review.md](changes_2026-12-31_review.md) — ревизия кода, логирование SQLite (ветка `review/sqlite-log-cleanup`, issue #24)
 - [changes_2026-12-31_marker_web.md](changes_2026-12-31_marker_web.md) — маркировка в веб, апплет JavaMarker.jar удалён (ветка `feature/marker-web`, issue #25)
 - [changes_2027-01-01_stats_rocket.md](changes_2027-01-01_stats_rocket.md) — статистика, спецификации, задания Rocket.Chat, PDF; удалены остальные апплеты (ветка `feature/specs-stats-rocket`, issue #26)
+- [changes_2027-01-01_psi_ugol_journals.md](changes_2027-01-01_psi_ugol_journals.md) — журналы ПСИ и угла, точность настройки на главной (ветка `feature/psi-ugol-journals`, issue #28)
 
 ## Ревизия кода (2026-12)
 
@@ -48,4 +50,4 @@ A_admin (служба и БД), B_syncfiles (синхронизация файл
 Рабочая ветка проекта — `work`. Изменения оформляются отдельными ветками
 и отмечаются issues репозитория:
 `review/sqlite-log-cleanup` (#24) → `feature/marker-web` (#25) →
-`feature/specs-stats-rocket` (#26).
+`feature/specs-stats-rocket` (#26) → `feature/psi-ugol-journals` (#28).

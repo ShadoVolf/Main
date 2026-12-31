@@ -15,6 +15,7 @@
 <%@page import="servlets.GetPrograms"%>
 <%@page import="servlets.ListChanges"%>
 <%@page import="servlets.psijournal.GetMskByID"%>
+<%@page import="servlets.psijournal.TuningStats"%>
 <%@page import="servlets.psijournal.GetMachineByID"%>
 <%@page import="Login.User"%>
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
@@ -221,6 +222,31 @@
 
     Vector recentPsi = dashRecentPsi(5);
 
+    /* ===== Точность настройки по последним измеренным МСК ===== */
+    /* Отклонение частоты (F0) от номинала спецификации в ppm, как в
+       DashBoard_New/FrequencyMeasure; единицы psidata распознаются
+       по медиане (Гц/кГц/МГц). Считается по 10 последним МСК из psi_journal. */
+
+    TuningStats.Result dashTuning = new TuningStats.Result();
+    try {
+        dashTuning = TuningStats.lastMeasured(10, 300);
+    } catch (Exception ignored) { }
+
+    String tunMeanAbs = "—";
+    {
+        double sum = 0;
+        int cnt = 0;
+        for (int i = 0; i < dashTuning.parties.size(); i++) {
+            if (dashTuning.parties.get(i).n > 0) {
+                sum += Math.abs(dashTuning.parties.get(i).meanPpm);
+                cnt++;
+            }
+        }
+        if (cnt > 0) {
+            tunMeanAbs = TuningStats.fmt(sum / cnt) + " ppm";
+        }
+    }
+
     /* ===== Последние изменения по модулям (как на прежней главной) ===== */
 
     Vector updates = new Vector();
@@ -283,9 +309,9 @@
             </div>
             <div class="dash-nav-section">
                 <div class="dash-nav-title">Производство и ПСИ</div>
-                <a class="dash-nav-link" href="MeasureSelect?Select=1">
+                <a class="dash-nav-link" href="psi.jsp">
                     <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
-                    <span>Журнал ПСИ</span>
+                    <span>Журналы ПСИ и угла</span>
                 </a>
                 <a class="dash-nav-link" href="marker.jsp">
                     <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="0.5" fill="currentColor"/></svg>
@@ -478,13 +504,13 @@
             </div>
 
             <div class="dash-modules">
-                <a class="module-card" href="MeasureSelect?Select=1">
+                <a class="module-card" href="psi.jsp">
                     <div>
                         <div class="ttl">
                             <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
-                            <span>Журнал ПСИ</span>
+                            <span>Журналы ПСИ и угла</span>
                         </div>
-                        <p class="dsc">Регистрация и контроль брака</p>
+                        <p class="dsc">Проверки изделий, контроль брака и угол среза</p>
                     </div>
                     <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                 </a>
@@ -530,11 +556,79 @@
                 </a>
             </div>
 
+            <div class="dash-grid-bottom" style="grid-template-columns:1fr; margin-bottom:20px">
+                <div class="dash-card">
+                    <div class="dash-card-head">
+                        <h2>Точность настройки по последним измеренным МСК</h2>
+                        <a class="dash-card-link" href="psi.jsp">Журналы ПСИ и угла</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="dash-table">
+                            <thead>
+                                <tr>
+                                    <th>Партия</th>
+                                    <th>Изделие</th>
+                                    <th>Номинал</th>
+                                    <th style="text-align:right">Измерений</th>
+                                    <th style="text-align:right">Среднее</th>
+                                    <th style="text-align:right">Мин / макс</th>
+                                    <th>В норме</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <% if (dashTuning.parties.isEmpty()) { %>
+                                <tr>
+                                    <td colspan="7">
+                                        <div class="dash-empty"><%= dashTuning.note.length() > 0 ? dashEsc(dashTuning.note) : "Нет данных по последним МСК" %></div>
+                                    </td>
+                                </tr>
+                            <% } else {
+                                   for (int i = 0; i < dashTuning.parties.size(); i++) {
+                                       TuningStats.Party tp = dashTuning.parties.get(i);
+                                       String tunParty = tp.partyNo.length() > 0 ? tp.partyNo : tp.mskId;
+                                       String tunNormTxt = "нет";
+                                       boolean hasNorm = tp.norm != null && tp.inNorm >= 0;
+                                       if (hasNorm) {
+                                           tunNormTxt = TuningStats.fmt(tp.norm[0]) + "…" + TuningStats.fmt(tp.norm[1]);
+                                       }
+                                       String tunInNorm = "—";
+                                       String tunCls = "";
+                                       if (hasNorm && tp.n > 0) {
+                                           double pct = tp.inNorm * 100.0 / tp.n;
+                                           tunInNorm = tp.inNorm + "/" + tp.n
+                                                   + " (" + String.format(java.util.Locale.US, "%.0f%%", Double.valueOf(pct)) + ")";
+                                           tunCls = pct >= 95 ? "yield-ok" : (pct >= 80 ? "yield-mid" : "yield-bad");
+                                       }
+                                       String tunRange = (tp.n > 0)
+                                               ? TuningStats.fmt(tp.minPpm) + " … " + TuningStats.fmt(tp.maxPpm)
+                                               : "—";
+                            %>
+                                <tr>
+                                    <td class="c-mono"><%= dashEsc(tunParty) %></td>
+                                    <td><%= dashEsc(tp.item) %></td>
+                                    <td class="c-mut"><%= tp.nominalKhz > 0 ? dashEsc(TuningStats.fmt(tp.nominalKhz) + " кГц") + (hasNorm ? " · норма " + dashEsc(tunNormTxt) + " ppm" : "") : dashEsc(tp.spec.length() > 0 ? tp.spec + " (номинала нет)" : "—") %></td>
+                                    <td class="c-num"><%= tp.n %></td>
+                                    <td class="c-num"><%= tp.n > 0 ? dashEsc((tp.meanPpm >= 0 ? "+" : "") + TuningStats.fmt(tp.meanPpm)) : "—" %></td>
+                                    <td class="c-num c-mut"><%= dashEsc(tunRange) %></td>
+                                    <td><%= tunCls.length() > 0 ? "<span class=\"yield-b " + tunCls + "\">" + dashEsc(tunInNorm) + "</span>" : dashEsc(tunInNorm) %></td>
+                                </tr>
+                            <%   }
+                                   } %>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="dash-card-foot" style="padding:10px 16px;font-size:12px;color:var(--muted)">
+                        Отклонение частоты (F0) от номинала спецификации в ppm<%= dashTuning.parametr.length() > 0 ? " · колонка «" + dashEsc(dashTuning.parametr) + "»" : "" %>
+                        · среднее по партиям |Δ| <%= dashEsc(tunMeanAbs) %>
+                    </div>
+                </div>
+            </div>
+
             <div class="dash-grid-bottom">
                 <div class="dash-card">
                     <div class="dash-card-head">
                         <h2>Последние записи журнала ПСИ</h2>
-                        <a class="dash-card-link" href="MeasureSelect?Select=1">Открыть весь журнал</a>
+                        <a class="dash-card-link" href="psi.jsp">Открыть журналы</a>
                     </div>
                     <div class="table-wrap">
                         <table class="dash-table">
