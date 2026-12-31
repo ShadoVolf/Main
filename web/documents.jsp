@@ -6,7 +6,7 @@
 <meta http-equiv="content-type" content="text/html; charset=utf-8" />
 <title>Документы</title>
 <meta name="keywords" content="" />
-<jsp:useBean id="loginuser" class="Login.User" scope="application"/>
+<jsp:useBean id="loginuser" class="Login.User" scope="session"/>
    <% if(loginuser.getAccessLevel()>5 || loginuser.getName()==null){%>
     <META http-equiv="refresh" content="0; URL=login.jsp">
    <%} %>

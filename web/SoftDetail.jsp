@@ -34,7 +34,7 @@ RazdelID=tt1.get(4).toString();
     %>
 </title>
 <meta name="keywords" content="" />
-<jsp:useBean id="loginuser" class="User" scope="application"/>
+<jsp:useBean id="loginuser" class="Login.User" scope="session"/>
 
     
 <meta name="description" content="" />

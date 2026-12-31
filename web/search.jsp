@@ -6,7 +6,7 @@
 <meta http-equiv="content-type" content="text/html; charset=utf-8" />
  <title>Поиск данных на резонаторы</title>
 <meta name="keywords" content="" />
-<jsp:useBean id="loginuser" class="Login.User" scope="application"/>
+<jsp:useBean id="loginuser" class="Login.User" scope="session"/>
    <% if(loginuser.getAccessLevel()>10 || loginuser.getName()==null){%>
     <META http-equiv="refresh" content="0; URL=login.jsp">
    <%} %>

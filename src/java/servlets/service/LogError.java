@@ -9,7 +9,6 @@ import Admin.DB.Connect.Connect;
 import Utils.ServerDate;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.concurrent.ExecutorService;
@@ -110,37 +109,57 @@ public class LogError {
 
        return t;
     }
+   /**
+    * Запись в таблицу ErrorLog (MySQL) + всегда дублируется в локальный журнал OpLog.
+    * SQL выполняется через PreparedStatement: апостроф в тексте больше не ломает
+    * вставку; соединение и оператор закрываются на всех путях; после сбоя БД
+    * журнал не отключается навсегда - только после 20 сбоев подряд (счётчик
+    * обнуляется при первой успешной записи).
+    */
    public boolean ErrorLog(HashMap temp){
        boolean t= false;
+       Object type=temp==null?null:temp.get("Type");
+       Object id=temp==null?null:temp.get("ID");
+       Object mes=temp==null?null:temp.get("Message");
+       Object date=temp==null?null:temp.get("Date");
+       Object ip=temp==null?null:temp.get("IP");
+       if (type==null || id==null || mes==null || date==null || ip==null){
+           servlets.oplog.OpLog.get().warn("LogError","ErrorLog","запись без обязательных полей: "+temp,null);
+           return false;
+       }
+       servlets.oplog.OpLog.get().error("LogError","ErrorLog "+type+" #"+id+" "+ip,mes.toString(),null);
        if (NPK2ServerConstants.LOG_ERRORS_DB){
-       String sql="insert into ErrorLog (`Type`,`Program_ID`,`Message`,`Date`,`IP`) values ('";
-       sql=sql+temp.get("Type").toString()+"','";
-       sql=sql+temp.get("ID").toString()+"','";
-       sql=sql+temp.get("Message").toString()+"','";
-       sql=sql+temp.get("Date").toString()+"','";
-       sql=sql+temp.get("IP").toString()+"')";
+        String sql="insert into ErrorLog (`Type`,`Program_ID`,`Message`,`Date`,`IP`) values (?,?,?,?,?)";
+        java.sql.Connection base = null;
+        java.sql.PreparedStatement st=null;
         try {
-            Connection base = Connect.getConnection("mySql");
-            Statement st=base.createStatement();
-            st.executeUpdate(sql);
-            st.close();
-            base.close();
+            base = Connect.getConnection("mySql");
+            st=base.prepareStatement(sql);
+            st.setString(1, type.toString());
+            st.setString(2, id.toString());
+            st.setString(3, mes.toString());
+            st.setString(4, date.toString());
+            st.setString(5, ip.toString());
+            st.executeUpdate();
+            dbFailures.set(0);
             t=true;
         } catch (SQLException ex) {
-           NPK2ServerConstants.LOG_ERRORS_DB=false;
-           //Сбой записи в БД: уведомляем почтой (асинхронно) ТОЛЬКО если мы
-           //не в обработке такого сбоя - иначе бесконечная рекурсия
-           //(LogERROR -> ErrorMail -> сбой БД -> LogERROR -> ...)
+           if (dbFailures.incrementAndGet() >= 20){
+               NPK2ServerConstants.LOG_ERRORS_DB=false;   // БД недоступна длительно
+           }
            if (!inLogFailure.get()){
                inLogFailure.set(Boolean.TRUE);
                try {
-                   String Mes1="Ошибка записи Лога Ошибок в БД LogERROR";
+                   String Mes1="Ошибка записи Лога Ошибок в БД LogERROR: "+ex;
                    ErrorMail(Mes1);
                } finally {
                    inLogFailure.set(Boolean.FALSE);
                }
            }
            t=false;
+        } finally {
+            try { if (st!=null) st.close(); } catch (SQLException ignored) { }
+            try { if (base!=null) base.close(); } catch (SQLException ignored) { }
         }
        }
        else {
@@ -148,6 +167,9 @@ public class LogError {
        }
       return t;
    }
+    /** Счётчик сбоев записи подряд (обнуляется при успехе). */
+    private static final java.util.concurrent.atomic.AtomicInteger dbFailures =
+            new java.util.concurrent.atomic.AtomicInteger();
 
    public  boolean ErrorMail(HashMap temp){
         boolean t= false;

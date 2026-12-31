@@ -7,9 +7,8 @@
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
 <%@page import="java.util.Date"%>
 <%@page import="java.text.SimpleDateFormat"%>
-<%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <head>
-    <jsp:useBean id='loginuser' class='Login.User' scope="application"/>
+    <jsp:useBean id='loginuser' class="Login.User" scope="session"/>
     
    <% if(loginuser.getAccessLevel()>1 || loginuser.getName()==null){%>
     <META http-equiv="refresh" content="0; URL=login.jsp">

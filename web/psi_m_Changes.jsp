@@ -10,7 +10,7 @@
 <!DOCTYPE html>
 <html>
     <head>
-         <jsp:useBean id="loginuser" class="Login.User" scope="application"/>
+         <jsp:useBean id="loginuser" class="Login.User" scope="session"/>
    <% if(loginuser.getAccessLevel()>5 || loginuser.getName()==null){%>
     <META http-equiv="refresh" content="0; URL=login.jsp">
     

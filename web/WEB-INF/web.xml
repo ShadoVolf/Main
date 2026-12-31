@@ -1,5 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <web-app version="3.0" xmlns="http://java.sun.com/xml/ns/javaee" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://java.sun.com/xml/ns/javaee http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd">
+    <!-- ===== Локальный журнал операций и ошибок (SQLite) =====
+         Каждый HTTP-запрос (метод, путь, статус, длительность, пользователь, IP),
+         исключения сервлетов/JSP, ошибки приложений и вывод System.err пишутся
+         в локальную базу SQLite. Просмотр: страница logs.jsp.
+         Настройки — ключи OpLog.* (context-param ниже) или системные свойства
+         JVM -Dnpk2.oplog.<ключ>=... Описание ключей: docs/oplog.md и
+         servlets/oplog/OpLogConfig.java. Примеры (раскомментируйте при необходимости):
+    <context-param>
+        <param-name>OpLog.dir</param-name>
+        <param-value>D:/MainLogs</param-value>
+    </context-param>
+    <context-param>
+        <param-name>OpLog.maxRows</param-name>
+        <param-value>500000</param-value>
+    </context-param>
+    <context-param>
+        <param-name>OpLog.retentionDays</param-name>
+        <param-value>30</param-value>
+    </context-param>
+    -->
+    <filter>
+        <filter-name>OpLogRequestFilter</filter-name>
+        <filter-class>servlets.oplog.OpLogRequestFilter</filter-class>
+        <async-supported>false</async-supported>
+    </filter>
+    <filter-mapping>
+        <filter-name>OpLogRequestFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+        <dispatcher>REQUEST</dispatcher>
+    </filter-mapping>
+    <listener>
+        <listener-class>servlets.oplog.OpLogContextListener</listener-class>
+    </listener>
     <servlet>
         <servlet-name>Dispatcher</servlet-name>
         <servlet-class>servlets.Dispatcher</servlet-class>
