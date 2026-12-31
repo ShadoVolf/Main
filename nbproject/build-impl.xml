@@ -879,21 +879,6 @@ exists or setup the property manually. For example like this:
                 COMPILATION SECTION
             -->
     <target depends="init" if="no.dist.ear.dir" name="deps-module-jar" unless="no.deps">
-        <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaNomenklatura}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaOld}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaSearch}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaSpecification}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
         <ant antfile="${project.MyDBF}/build.xml" inheritall="false" target="jar">
             <property name="deploy.on.save" value="false"/>
         </ant>
@@ -902,21 +887,6 @@ exists or setup the property manually. For example like this:
         </ant>
     </target>
     <target depends="init" if="dist.ear.dir" name="deps-ear-jar" unless="no.deps">
-        <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaNomenklatura}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaOld}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaSearch}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
-        <ant antfile="${project.JavaSpecification}/build.xml" inheritall="false" target="jar">
-            <property name="deploy.on.save" value="false"/>
-        </ant>
         <ant antfile="${project.MyDBF}/build.xml" inheritall="false" target="jar">
             <property name="deploy.on.save" value="false"/>
         </ant>
@@ -1075,11 +1045,6 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${libs.Mail1.6.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.MSSQL4.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" iftldtodir="${build.web.dir}/WEB-INF" todir="${dist.ear.dir}/lib"/>
-        <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaSearch.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaOld.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaNomenklatura.jar}" todir="${build.web.dir}//"/>
         <mkdir dir="${build.web.dir}/META-INF"/>
         <manifest file="${build.web.dir}/META-INF/MANIFEST.MF" mode="update"/>
     </target>
@@ -1093,11 +1058,6 @@ exists or setup the property manually. For example like this:
         <copyfiles files="${file.reference.sqlite-jdbc}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${libs.MSSQL4.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
         <copyfiles files="${libs.MariaDB1.8.classpath}" todir="${build.web.dir}/WEB-INF/lib"/>
-        <copyfiles files="${reference.JavaSpecification.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaMeasureApplet.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaSearch.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaOld.jar}" todir="${build.web.dir}//"/>
-        <copyfiles files="${reference.JavaNomenklatura.jar}" todir="${build.web.dir}//"/>
     </target>
     <target depends="init" if="dist.ear.dir" name="-clean-webinf-lib">
         <delete dir="${build.web.dir}/WEB-INF/lib"/>
@@ -1514,11 +1474,6 @@ exists or setup the property manually. For example like this:
                 CLEANUP SECTION
             -->
     <target depends="init" name="deps-clean" unless="no.deps">
-        <ant antfile="${project.JavaMeasureApplet}/build.xml" inheritall="false" target="clean"/>
-        <ant antfile="${project.JavaNomenklatura}/build.xml" inheritall="false" target="clean"/>
-        <ant antfile="${project.JavaOld}/build.xml" inheritall="false" target="clean"/>
-        <ant antfile="${project.JavaSearch}/build.xml" inheritall="false" target="clean"/>
-        <ant antfile="${project.JavaSpecification}/build.xml" inheritall="false" target="clean"/>
         <ant antfile="${project.MyDBF}/build.xml" inheritall="false" target="clean"/>
         <ant antfile="${project.MyDBF-1}/build.xml" inheritall="false" target="clean"/>
     </target>

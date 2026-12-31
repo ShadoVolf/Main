@@ -72,8 +72,11 @@
 	</div>
     
 	<div align="center">
-	<applet code="Nomenklatura.Main" archive="JavaNomenklatura.jar" width=600 height=350/>
-        <PARAM name="AccessLevel" value=<%=loginuser.getAccessLevel()%> >
+
+        <div style="border:1px solid #999;border-radius:8px;padding:10px 14px;margin:10px auto;max-width:820px;background:#f7f7f7;text-align:left">
+            <b>Апплет удалён.</b> Номенклатура и спецификации — на странице <a href="specs.jsp">Спецификации</a>.
+        </div>
+        >
         <PARAM name="UserID" value=<%=loginuser.getUserID()%> >
 	</div>
         

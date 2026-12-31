@@ -71,8 +71,11 @@
 	</div>
     
 	<div align="center">
-	<applet code="JavaOld.OldMainForm" archive="JavaOld.jar" width=900 height=650/>
-        <PARAM name="AccessLevel" value=<%=loginuser.getAccessLevel()%> >
+
+        <div style="border:1px solid #999;border-radius:8px;padding:10px 14px;margin:10px auto;max-width:820px;background:#f7f7f7;text-align:left">
+            <b>Апплет удалён.</b> Данные старения — в клиенте MeasureJ2. Портал: <a href="sbor.jsp">Сбор данных и статистика</a>.
+        </div>
+        >
         <PARAM name="UserID" value=<%=loginuser.getUserID()%> >
 	</div>
         

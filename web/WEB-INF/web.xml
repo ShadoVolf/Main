@@ -33,6 +33,10 @@
     <listener>
         <listener-class>servlets.oplog.OpLogContextListener</listener-class>
     </listener>
+    <!-- Планировщик заданий статистики и автоматический пересчёт снимков item_stats -->
+    <listener>
+        <listener-class>servlets.stats.StatsTasks$Listener</listener-class>
+    </listener>
     <servlet>
         <servlet-name>Dispatcher</servlet-name>
         <servlet-class>servlets.Dispatcher</servlet-class>

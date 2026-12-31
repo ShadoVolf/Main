@@ -76,8 +76,11 @@
 	</div>
     
 	<div align="center">
-	<applet code="javameasureapplet.MeasureMainForm" archive="JavaMeasureApplet.jar" width=900 height=650/>
-        <PARAM name="AccessLevel" value=<%=loginuser.getAccessLevel()%> >
+
+        <div style="border:1px solid #999;border-radius:8px;padding:10px 14px;margin:10px auto;max-width:820px;background:#f7f7f7;text-align:left">
+            <b>Апплет удалён.</b> Журнал ПСИ и измерения теперь в веб-интерфейсе: <a href="sbor.jsp">Сбор данных и статистика</a>, <a href="psiInstallations.jsp">ПСИ — Установки</a>.
+        </div>
+        >
         <PARAM name="UserID" value=<%=loginuser.getUserID()%> >
 	</div>
         
